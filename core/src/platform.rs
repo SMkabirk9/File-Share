@@ -149,3 +149,10 @@ pub fn network_profile() -> String {
     #[cfg(not(windows))]
     String::new()
 }
+
+/// Mark the connected networks as private, so that the firewall lets other PCs in.
+pub fn make_private() {
+    #[cfg(windows)]
+    let _ = hidden("powershell.exe").args(["-NoProfile", "-NonInteractive", "-Command",
+        "Start-Process powershell.exe -Verb RunAs -Wait -WindowStyle Hidden -ArgumentList '-NoProfile','-NonInteractive','-Command','Get-NetConnectionProfile | Where-Object NetworkCategory -eq Public | Set-NetConnectionProfile -NetworkCategory Private'"]).status();
+}

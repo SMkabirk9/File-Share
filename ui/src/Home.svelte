@@ -5,8 +5,12 @@
   let { modes } = $props()
   let busy = $state(false), net = $state(null)
   const owner = $derived(s.me.owner)
+  const look = () => api('/local/check').then((v) => (net = v)).catch(() => {})
+  if (s.me.owner && s.me.os === 'windows') look()
+  async function open() { fixing = true; try { await api('/local/open', { path: 'private' }) } catch (e) { fail(e) } await look(); fixing = false; if (net?.profile !== 'public') { toast(t('নেটওয়ার্ক ঠিক হয়েছে', 'The network is set')); scan() } }
+  let fixing = $state(false), asked = $state(false)
   async function scan() {
-    busy = true
+    busy = asked = true
     try {
       net = await api('/local/check')
       const r = await api('/local/scan', {})
@@ -24,6 +28,10 @@
     {/if}
   </header>
   {#if !owner}<p class="dim">{t(`“${s.me.name}” পিসির মাধ্যমে আপনি এই নেটওয়ার্কের ডিভাইসগুলো দেখছেন। একটি বেছে নিন।`, `You see the devices of this network through “${s.me.name}”. Choose one.`)}</p>{/if}
+  {#if net?.profile === 'public'}
+    <div class="fix row wrap"><div class="grow"><b>{t('উইন্ডোজ এখন অন্য ডিভাইসকে ঢুকতে দিচ্ছে না', 'Windows is keeping other devices out')}</b><div>{t('এই নেটওয়ার্ক “Public” করা আছে। বাসা বা অফিসের নিজের নেটওয়ার্ক হলে এটি “Private” করে দিন। উইন্ডোজ একবার অনুমতি চাইবে।', 'This network is set to “Public”. If it is your own home or office network, make it “Private”. Windows asks for permission once.')}</div></div>
+      <button class="btn main" disabled={fixing} onclick={open}>{t('Private করুন', 'Make it private')}</button></div>
+  {/if}
   {#if s.peers.length}
     <div class="grid">
       {#each s.peers as p (p.id)}
@@ -48,14 +56,10 @@
         <button class="btn" onclick={() => (s.dlg = { k: 'add' })}><Plus size={18} />{t('ঠিকানা দিয়ে যোগ করুন', 'Add by address')}</button></div>
     </div>
   {/if}
-  {#if owner && (!s.peers.length || net)}
+  {#if owner && (!s.peers.length || asked)}
     <section class="sect">
       <h2>{t('অন্য পিসি দেখা না গেলে', 'If another PC does not appear')}</h2>
       <div class="set">
-        {#if net?.profile === 'public'}
-          <div class="row wrap warn"><div class="grow">{t('এই পিসির নেটওয়ার্ক “Public” করা আছে, তাই উইন্ডোজ অন্য পিসিকে ঢুকতে দিচ্ছে না। নেটওয়ার্ক সেটিংসে গিয়ে “Private” বেছে নিন।', 'The network of this PC is set to “Public”, so Windows keeps other PCs out. Choose “Private” in the network settings.')}</div>
-            <button class="btn" onclick={() => api('/local/open', { path: 'network' }).catch(fail)}>{t('নেটওয়ার্ক সেটিংস', 'Network settings')}</button></div>
-        {/if}
         {#if net && !net.ips.length}<div class="warn">{t('এই ডিভাইসটি কোনো নেটওয়ার্কে যুক্ত নেই। Wi-Fi বা কেবল দেখুন।', 'This device is not on any network. Check the Wi-Fi or the cable.')}</div>{/if}
         <div>{t('দুটি পিসিই একই রাউটার বা Wi-Fi-তে যুক্ত থাকতে হবে। রাউটারের “Guest” Wi-Fi-তে ডিভাইসগুলো একে অন্যকে দেখতে পায় না।', 'Both PCs must be on the same router or Wi-Fi. On a router’s “Guest” Wi-Fi devices cannot see each other.')}</div>
         <div>{t('অন্য পিসিতেও উইন্ডোজের নেটওয়ার্ক “Private” করা আছে কি না দেখুন।', 'Check that the other PC’s network is also set to “Private” in Windows.')}</div>
@@ -76,5 +80,7 @@
   .acts { display: flex; flex-direction: column }
   .none { display: flex; flex-direction: column; gap: 12px; padding: 34px 28px; background: var(--panel); border: 1px dashed var(--ink-3); border-radius: 14px }
   .warn { background: var(--turmeric-soft); color: var(--turmeric-ink); font-weight: 600; border-radius: 11px 11px 0 0 }
+  .fix { background: var(--turmeric-soft); border: 1.5px solid var(--turmeric); border-radius: 14px; padding: 16px 18px }
+  .fix .grow { flex-basis: 320px }
   @media (max-width: 760px) { header h1 { flex-basis: 100% } .grid { grid-template-columns: 1fr } }
 </style>

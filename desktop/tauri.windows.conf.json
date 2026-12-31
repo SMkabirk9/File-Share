@@ -1,0 +1,1 @@
+{ "bundle": { "resources": { "pdfium/pdfium.dll": "pdfium.dll", "pdfium/LICENSE": "pdfium-LICENSE.txt" } } }

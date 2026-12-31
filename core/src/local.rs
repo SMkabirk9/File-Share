@@ -43,13 +43,17 @@ async fn state(State(n): State<N>) -> Json<Value> {
     Json(json!({"name": c.name, "lang": c.lang, "theme": c.theme, "mode": c.mode, "has_password": !c.pw_hash.is_empty(), "shares": c.shares, "allow_write": c.allow_write,
         "show_hidden": c.show_hidden, "allow_browser": c.allow_browser, "receive": c.receive, "trusted": c.trusted, "blocked": c.blocked, "printers": c.printers,
         "download_dir": n.download_dir().display().to_string(), "autostart": c.autostart, "sessions": c.sessions.iter().filter(|s| s.until > now()).map(|s| s.who.clone()).collect::<Vec<_>>(),
-        "drives": drives, "phone": n.phone(), "ips": discovery::my_ips(), "port": port, "web_port": web, "url": n.web_url(), "manual": c.manual_peers}))
+        "drives": drives, "phone": n.phone(), "ips": discovery::my_ips(), "port": port, "web_port": web, "url": n.web_url(), "manual": c.manual_peers, "dropped": std::mem::take(&mut *n.dropped.lock())}))
 }
 
 async fn events(State(n): State<N>) -> impl IntoResponse {
+    struct Open(N);
+    impl Drop for Open { fn drop(&mut self) { self.0.windows.fetch_sub(1, std::sync::atomic::Ordering::Relaxed); } }
     let s = tokio_stream::wrappers::BroadcastStream::new(n.events.subscribe());
+    n.windows.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let open = Open(n);
     // After a gap the window simply reloads everything.
-    Sse::new(s.map(|e| Event::default().json_data(e.unwrap_or_else(|_| json!({"t":"all"}))))).keep_alive(KeepAlive::new().interval(Duration::from_secs(15)))
+    Sse::new(s.map(move |e| { let _ = &open; Event::default().json_data(e.unwrap_or_else(|_| json!({"t":"all"}))) })).keep_alive(KeepAlive::new().interval(Duration::from_secs(15)))
 }
 
 #[derive(Deserialize, Default)]
@@ -186,9 +190,9 @@ async fn qr(State(n): State<N>) -> Res {
 #[derive(Deserialize)]
 struct Open { #[serde(default)] path: String }
 async fn open(State(n): State<N>, Json(a): Json<Open>) -> Res {
-    if a.path == "network" {
-        #[cfg(windows)]
-        let _ = std::process::Command::new("explorer.exe").arg("ms-settings:network-status").spawn();
+    if a.path == "private" {
+        // Windows asks the person for permission before this runs.
+        let _ = tokio::task::spawn_blocking(platform::make_private).await;
         return ok();
     }
     let p = if a.path.is_empty() { n.download_dir() } else { a.path.into() };

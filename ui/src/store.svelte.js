@@ -112,7 +112,7 @@ export const q = encodeURIComponent
 export const at = (id, rest) => `/x/p/${id}/${rest}`
 export const url = (id, it, dl) => at(id, `file?root=${q(it.root)}&path=${q(it.path)}&name=${q(it.name)}${dl ? '&dl=1' : ''}`)
 
-const get = { peers: async () => { s.peers = await api('/x/peers') }, st: async () => { const v = await api('/local/state'); s.st = v; s.lang = v.lang; s.theme = v.theme; if (s.me) s.me.name = v.name },
+const get = { peers: async () => { s.peers = await api('/x/peers') }, st: async () => { const v = await api('/local/state'); s.st = v; s.lang = v.lang; s.theme = v.theme; if (v.dropped) s.drop = v.dropped; if (s.me) s.me.name = v.name },
   jobs: async () => { s.jobs = await api('/local/jobs') }, offers: async () => { s.offers = await api('/local/offers') }, prints: async () => { s.prints = await api('/local/prints') } }
 // Many events in a row lead to one reload, never to a pile of them.
 const run = {}
@@ -151,7 +151,7 @@ export async function begin() {
     else if (e.t === 'received') toast(t(`${e.offer.name} থেকে ফাইল এসেছে`, `Files arrived from ${e.offer.name}`), { act: t('দেখুন', 'Show'), run: () => tell(api('/local/open', { path: e.path })) })
     else if (e.t === 'text') { load('offers'); toast(t(`${e.offer.name} একটি লেখা পাঠিয়েছে`, `${e.offer.name} sent a text`), { act: t('পড়ুন', 'Read'), run: () => go('moves') }) }
     else if (e.t === 'usb') toast(t(`নতুন ড্রাইভ: ${e.name}। অন্যদের সঙ্গে শেয়ার করবেন?`, `New drive: ${e.name}. Share it with others?`), { stay: 30000, act: t('শেয়ার করুন', 'Share'), run: () => tell(api('/local/usb', { serial: e.serial, on: true })) })
-    else if (e.t === 'dropped') s.drop = e.items
+    else if (e.t === 'dropped') s.drop = e
     else if (e.t === 'all') for (const k in get) load(k)
   }
 }

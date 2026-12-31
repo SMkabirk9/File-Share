@@ -3,14 +3,16 @@ import { spawn } from 'node:child_process'
 import { mkdirSync, writeFileSync, mkdtempSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { fileURLToPath } from 'node:url'
 import { createRequire } from 'node:module'
-export const pw = createRequire(import.meta.url)('playwright')
+let P
+export const pw = new Proxy({}, { get: (_, k) => (P ??= createRequire(import.meta.url)('playwright'))[k] })
 
 export async function device(name, { drives = '', pick = {}, env = {} } = {}) {
   const dir = mkdtempSync(join(tmpdir(), 'fz-'))
   mkdirSync(join(dir, 'home/Downloads'), { recursive: true })
-  const p = spawn(new URL('../target/debug/filezy-headless', import.meta.url).pathname, ['--dir', join(dir, 'data'), '--port', '0', '--web', '0', '--quiet', '--name', name],
-    { env: { ...process.env, HOME: join(dir, 'home'), FILEZY_DRIVES: drives, FILEZY_PICK_FILES: pick.files || '', FILEZY_PICK_FOLDER: pick.folder || '', ...env }, stdio: ['ignore', 'pipe', 'inherit'] })
+  const p = spawn(fileURLToPath(new URL('../target/debug/filezy-headless' + (process.platform === 'win32' ? '.exe' : ''), import.meta.url)), ['--dir', join(dir, 'data'), '--port', '0', '--web', '0', '--quiet', '--name', name],
+    { env: { ...process.env, HOME: join(dir, 'home'), USERPROFILE: join(dir, 'home'), FILEZY_DRIVES: drives, FILEZY_PICK_FILES: pick.files || '', FILEZY_PICK_FOLDER: pick.folder || '', ...env }, stdio: ['ignore', 'pipe', 'inherit'] })
   const line = await new Promise((ok) => p.stdout.once('data', (d) => ok(JSON.parse(String(d).split('\n')[0]))))
   const o = new URL(line.owner)
   const cookie = (await fetch(line.owner, { redirect: 'manual' })).headers.get('set-cookie').split(';')[0]

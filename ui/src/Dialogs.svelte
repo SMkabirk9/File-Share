@@ -28,8 +28,8 @@
     {#if text}
       <textarea class="field" bind:value={v} aria-label={t('লেখা', 'Text')} placeholder={t('লেখা বা লিংক', 'Text or link')}></textarea>{@render oops()}
     {:else}<div class="col">
-      {#if s.me.owner}<button class="btn big" onclick={() => files('files')}><FileUp size={20} />{t('ফাইল বেছে নিন', 'Choose files')}</button>
-        <button class="btn big" onclick={() => files('folder')}><FolderUp size={20} />{t('পুরো ফোল্ডার বেছে নিন', 'Choose a whole folder')}</button>
+      {#if s.me.owner}<button class="btn big" onclick={() => files('send')}><FileUp size={20} />{t('ফাইল বেছে নিন', 'Choose files')}</button>
+        <button class="btn big" onclick={() => files('sendfolder')}><FolderUp size={20} />{t('পুরো ফোল্ডার বেছে নিন', 'Choose a whole folder')}</button>
       {:else}<label class="btn big"><FileUp size={20} />{t('ছবি, ভিডিও বা ফাইল বেছে নিন', 'Choose photos, videos or files')}<input type="file" multiple hidden onchange={chosen} /></label>{/if}
       <button class="btn big" onclick={() => { text = true; v = '' }}><MessageSquareText size={20} />{t('লেখা বা লিংক পাঠান', 'Send text or a link')}</button>
       {#if s.me.owner && !s.me.phone}<p class="small dim">{t('ফাইল টেনে এনে এই জানালায় ছেড়ে দিলেও পাঠানো যায়।', 'You can also drop files on this window.')}</p>{/if}
@@ -38,7 +38,7 @@
   </Modal>
 {:else if d?.k === 'to'}
   <Modal title={t('কোন ডিভাইসে পাঠাবেন?', 'Send to which device?')}>
-    <div class="col">{#each s.peers.filter((p) => p.receive !== 'off') as p (p.id)}<button class="btn big l" onclick={() => { const x = d.paths; close(); send(p.id, x) }}><Glyph {p} w={34} /><span class="cut">{p.name}</span></button>{:else}<p class="dim">{t('এখন কোনো ডিভাইস পাওয়া যাচ্ছে না।', 'No device can be reached now.')}</p>{/each}</div>
+    <div class="col">{#each s.peers.filter((p) => p.receive !== 'off') as p (p.id)}<button class="btn big l" onclick={() => { const x = d; close(); if (x.paths.length) send(p.id, x.paths); else api('/local/text', { peer: p.id, text: x.text }).then(() => toast(t('লেখা পাঠানো হয়েছে', 'Text sent')), fail) }}><Glyph {p} w={34} /><span class="cut">{p.name}</span></button>{:else}<p class="dim">{t('এখন কোনো ডিভাইস পাওয়া যাচ্ছে না।', 'No device can be reached now.')}</p>{/each}</div>
     {#snippet foot()}{@render no()}{/snippet}
   </Modal>
 {:else if d?.k === 'phone'}

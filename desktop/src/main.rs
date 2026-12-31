@@ -1,1 +1,122 @@
-fn main(){}
+//! The Windows program: a window around the interface, an icon near the clock,
+//! and the engine that keeps running when the window is closed.
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+use filezy_core::{discovery, Native, Options, N, PORT, WEB_PORT};
+use std::sync::{atomic::{AtomicBool, Ordering}, Arc, OnceLock};
+use tauri::{menu::{Menu, MenuItem}, tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent}, webview::NewWindowResponse, AppHandle, DragDropEvent, Manager, RunEvent, WebviewUrl, WebviewWindowBuilder, WindowEvent};
+use tauri_plugin_autostart::ManagerExt;
+use tauri_plugin_dialog::DialogExt;
+use tauri_plugin_notification::NotificationExt;
+use tauri_plugin_opener::OpenerExt;
+
+static NODE: OnceLock<N> = OnceLock::new();
+static LEAVING: AtomicBool = AtomicBool::new(false);
+
+struct Shell(AppHandle);
+impl Native for Shell {
+    fn pick(&self, kind: &str) -> Vec<String> {
+        let mut d = self.0.dialog().file();
+        if let Some(w) = self.0.get_webview_window("main") { d = d.set_parent(&w); }
+        let v = if kind.contains("folder") { d.blocking_pick_folders() } else { d.blocking_pick_files() };
+        v.unwrap_or_default().into_iter().filter_map(|p| p.into_path().ok()).map(|p| p.display().to_string()).collect()
+    }
+    fn autostart(&self, on: bool) { let a = self.0.autolaunch(); let _ = if on { a.enable() } else { a.disable() }; }
+}
+
+fn bn() -> bool { NODE.get().map(|n| n.cfg.read().lang != "en").unwrap_or(true) }
+fn t<'a>(b: &'a str, e: &'a str) -> &'a str { if bn() { b } else { e } }
+
+fn show(app: &AppHandle) {
+    if let Some(w) = app.get_webview_window("main") { let _ = w.unminimize(); let _ = w.show(); let _ = w.set_focus(); return; }
+    let Some(n) = NODE.get() else { return };
+    let url: tauri::Url = n.owner_url().parse().unwrap();
+    let (host, port, app2) = (url.host_str().unwrap_or("").to_string(), url.port(), app.clone());
+    let dir = n.dir.join("window");
+    let r = WebviewWindowBuilder::new(app, "main", WebviewUrl::External(url)).title("Filezy").inner_size(1180.0, 760.0).min_inner_size(420.0, 520.0).center().data_directory(dir)
+        // The window shows this program only. Links from others open in the normal browser.
+        .on_navigation({ let app = app.clone(); move |u| {
+            let own = u.host_str() == Some(&host) && u.port() == port || matches!(u.scheme(), "blob" | "about");
+            if !own && matches!(u.scheme(), "http" | "https") { let _ = app.opener().open_url(u.as_str(), None::<&str>); }
+            own
+        } })
+        .on_new_window(move |u, _| { if matches!(u.scheme(), "http" | "https") { let _ = app2.opener().open_url(u.as_str(), None::<&str>); } NewWindowResponse::Deny })
+        .build();
+    if let Err(e) = r { app.dialog().message(format!("{e}")).title("Filezy").show(|_| {}); }
+}
+
+fn main() {
+    let app = tauri::Builder::default()
+        .plugin(tauri_plugin_single_instance::init(|app, _, _| show(app)))
+        .plugin(tauri_plugin_autostart::init(tauri_plugin_autostart::MacosLauncher::LaunchAgent, Some(vec!["--hidden"])))
+        .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_notification::init())
+        .plugin(tauri_plugin_opener::init())
+        .setup(|app| {
+            let h = app.handle().clone();
+            let dir = app.path().app_local_data_dir()?;
+            let first = !dir.join("config.json").exists();
+            let start = filezy_core::start(Options { dir, port: PORT, web_port: WEB_PORT, external: None, native: Some(Arc::new(Shell(h.clone()))), discover: true, name: None });
+            let node = match tauri::async_runtime::block_on(start) {
+                Ok(n) => n,
+                Err(e) => { use tauri_plugin_dialog::MessageDialogKind; h.dialog().message(format!("Filezy could not start.\n\n{e:#}")).title("Filezy").kind(MessageDialogKind::Error).blocking_show(); std::process::exit(1) }
+            };
+            let _ = NODE.set(node.clone());
+            if first && !cfg!(debug_assertions) { let _ = h.autolaunch().enable(); }
+
+            let menu = Menu::with_items(app, &[
+                &MenuItem::with_id(app, "open", t("Filezy খুলুন", "Open Filezy"), true, None::<&str>)?,
+                &MenuItem::with_id(app, "files", t("কপি করা ফাইল দেখুন", "Show copied files"), true, None::<&str>)?,
+                &MenuItem::with_id(app, "quit", t("পুরোপুরি বন্ধ করুন", "Quit"), true, None::<&str>)?,
+            ])?;
+            TrayIconBuilder::with_id("tray").icon(app.default_window_icon().unwrap().clone()).tooltip("Filezy").menu(&menu).show_menu_on_left_click(false)
+                .on_menu_event(|app, e| match e.id.as_ref() {
+                    "open" => show(app),
+                    "files" => if let Some(n) = NODE.get() { let d = n.download_dir(); let _ = std::fs::create_dir_all(&d); let _ = app.opener().open_path(d.display().to_string(), None::<&str>); },
+                    _ => { LEAVING.store(true, Ordering::SeqCst); app.exit(0) }
+                })
+                .on_tray_icon_event(|t, e| if let TrayIconEvent::Click { button: MouseButton::Left, button_state: MouseButtonState::Up, .. } = e { show(t.app_handle()) })
+                .build(app)?;
+            if !std::env::args().any(|a| a == "--hidden") || first { show(&h); }
+
+            // With the window closed, a request still has to reach the person.
+            let mut ev = node.events.subscribe();
+            tauri::async_runtime::spawn(async move {
+                loop {
+                    let e = match ev.recv().await { Ok(e) => e, Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => continue, Err(_) => return };
+                    if h.get_webview_window("main").map(|w| w.is_visible().unwrap_or(false) && w.is_focused().unwrap_or(false)).unwrap_or(false) { continue; }
+                    let who = e["offer"]["name"].as_str().unwrap_or("").to_string();
+                    let text = match e["t"].as_str().unwrap_or("") {
+                        "offer" => { show(&h); t("ফাইল পাঠাতে চায়", "wants to send files") }
+                        "text" => t("একটি লেখা পাঠিয়েছে", "sent a text"),
+                        "received" => t("থেকে ফাইল এসেছে", "sent files"),
+                        "usb" => { let _ = h.notification().builder().title("Filezy").body(format!("{}: {}", t("নতুন ড্রাইভ। শেয়ার করতে Filezy খুলুন", "New drive. Open Filezy to share it"), e["name"].as_str().unwrap_or(""))).show(); continue }
+                        _ => continue,
+                    };
+                    let _ = h.notification().builder().title("Filezy").body(format!("{who} {text}")).show();
+                }
+            });
+            Ok(())
+        })
+        .on_window_event(|w, e| match e {
+            WindowEvent::CloseRequested { .. } if !LEAVING.load(Ordering::SeqCst) => {
+                // Closing really ends the page, which gives its memory back. The engine goes on.
+                static TOLD: AtomicBool = AtomicBool::new(false);
+                if let Some(n) = NODE.get() {
+                    let mark = n.dir.join("told");
+                    if !mark.exists() && !TOLD.swap(true, Ordering::SeqCst) {
+                        let _ = std::fs::write(mark, "");
+                        let _ = w.app_handle().notification().builder().title("Filezy").body(t("Filezy চালু আছে, তাই অন্যরা এই পিসি দেখতে পাবে। পুরোপুরি বন্ধ করতে ঘড়ির পাশের আইকনে ডান ক্লিক করুন।", "Filezy keeps running so others can see this PC. To quit, right-click its icon near the clock.")).show();
+                    }
+                }
+            }
+            WindowEvent::DragDrop(DragDropEvent::Drop { paths, .. }) => if let Some(n) = NODE.get() { n.hand_over(paths.iter().map(|p| p.display().to_string()).collect(), ""); },
+            _ => {}
+        })
+        .build(tauri::generate_context!())
+        .expect("Filezy could not start");
+    app.run(|_, e| match e {
+        RunEvent::ExitRequested { api, code, .. } if code.is_none() && !LEAVING.load(Ordering::SeqCst) => api.prevent_exit(),
+        RunEvent::Exit => if let Some(n) = NODE.get() { tauri::async_runtime::block_on(discovery::goodbye(n)); },
+        _ => {}
+    });
+}

@@ -6,7 +6,13 @@ dist/
 *.exe
 *.dll
 *.so
+android/app/src/main/jniLibs/
 .gradle/
 android/app/build/
 android/build/
 local.properties
+desktop/pdfium/
+desktop/gen/
+shots/
+out/
+android/.kotlin/

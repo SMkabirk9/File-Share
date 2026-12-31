@@ -34,7 +34,7 @@ pub struct Fails { pub n: u32, pub until: Option<Instant>, pub rounds: u32 }
 
 /// What only the surrounding app can do: system dialogs, notifications, start with the system.
 pub trait Native: Send + Sync {
-    /// "files" or "folder". Blocks until the person has chosen; empty when they close the dialog.
+    /// "files" and "folder" are to be shared, "send" and "sendfolder" are read once. Blocks until the person has chosen; empty when they close the dialog.
     fn pick(&self, kind: &str) -> Vec<String>;
     fn autostart(&self, _on: bool) {}
     /// Open a copied file. False when this system has no own way to do it.
@@ -76,6 +76,9 @@ pub struct Node {
     pub streams: AtomicU64,
     pub usb_seen: Mutex<Vec<String>>,
     pub poke: tokio::sync::Notify,
+    pub dropped: Mutex<Value>,
+    /// How many interface windows are listening.
+    pub windows: AtomicU64,
 }
 
 pub type N = Arc<Node>;
@@ -118,6 +121,11 @@ impl Node {
     pub fn web_url(&self) -> Option<String> {
         discovery::my_ips().first().map(|ip| format!("http://{}:{}", ip, self.web_port.load(Ordering::Relaxed)))
     }
+    /// Files or a text that another program handed over. Kept until the window is there to ask where to send them.
+    pub fn hand_over(&self, items: Vec<String>, text: &str) {
+        let v = json!({"t": "dropped", "items": items, "text": text});
+        if self.windows.load(Ordering::Relaxed) > 0 { self.emit(v); } else { *self.dropped.lock() = v; }
+    }
     pub fn busy(&self) -> bool { self.streams.load(Ordering::Relaxed) > 0 || self.jobs.active() > 0 }
 }
 
@@ -134,7 +142,7 @@ pub async fn start(o: Options) -> anyhow::Result<N> {
         peers: Default::default(), clients: Default::default(), ext: o.external, native: o.native, offers: Default::default(), prints: Default::default(),
         print_lock: Default::default(), log: Mutex::new(log), guests: Default::default(), fails: Default::default(), owner_token: rand_id(24),
         port: AtomicU64::new(0), web_port: AtomicU64::new(0), owner_port: AtomicU64::new(0), streams: AtomicU64::new(0),
-        usb_seen: Mutex::new(platform::drives().into_iter().filter(|d| d.usb).map(|d| d.serial).collect()), poke: Default::default(),
+        usb_seen: Mutex::new(platform::drives().into_iter().filter(|d| d.usb).map(|d| d.serial).collect()), poke: Default::default(), dropped: Default::default(), windows: Default::default(),
     });
     server::listen(node.clone(), o.port, o.web_port).await?;
     discovery::run(node.clone(), o.discover).await;

@@ -37,12 +37,12 @@
   // Files dropped on the window go to the device on screen, or ask which one.
   $effect(() => {
     const v = s.drop
-    if (!v?.length) return
+    if (!v || !s.me || s.st?.mode === 'unset') return
     s.drop = null
-    if (page === 'd' && dev(s.route[1])) {
+    if (v.items.length && page === 'd' && dev(s.route[1])) {
       const p = dev(s.route[1])
-      send(p.id, v, p.write && s.route[2] ? { root: s.route[2], path: s.route[3] || '' } : {})
-    } else s.dlg = { k: 'to', paths: v }
+      send(p.id, v.items, p.write && s.route[2] ? { root: s.route[2], path: s.route[3] || '' } : {})
+    } else s.dlg = { k: 'to', paths: v.items, text: v.text }
   })
 </script>
 

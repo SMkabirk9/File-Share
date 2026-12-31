@@ -14,7 +14,7 @@
     const last = localStorage.printer
     to = (list.find((x) => x.id === d.to) || list.find((x) => x.k === last) || list.find((x) => !x.offline && !x.virtual) || list[0])?.k || ''
   })
-  async function choose() { const v = await pick('files'); if (v[0]) { src = { local: v[0].path, name: v[0].name }; err = canPrint(v[0].name) ? '' : why('kind') } }
+  async function choose() { const v = await pick('send'); if (v[0]) { src = { local: v[0].path, name: v[0].name }; err = canPrint(v[0].name) ? '' : why('kind') } }
   function chosen(e) { file = e.target.files[0] || null; err = file && !canPrint(file.name) ? why('kind') : '' }
   async function go() {
     err = ''; st = 'sending'

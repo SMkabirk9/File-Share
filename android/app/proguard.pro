@@ -1,0 +1,2 @@
+-keep class com.filezy.app.Engine { *; }
+-keep class com.filezy.app.Bridge { *; }

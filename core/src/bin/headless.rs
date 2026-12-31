@@ -4,7 +4,7 @@ use std::{path::PathBuf, sync::Arc};
 /// Answers the file dialog from an environment variable, for the automatic tests.
 struct Env;
 impl filezy_core::Native for Env {
-    fn pick(&self, k: &str) -> Vec<String> { std::env::var(format!("FILEZY_PICK_{}", k.to_uppercase())).unwrap_or_default().split(';').filter(|s| !s.is_empty()).map(Into::into).collect() }
+    fn pick(&self, k: &str) -> Vec<String> { std::env::var(format!("FILEZY_PICK_{}", if k.contains("folder") { "FOLDER" } else { "FILES" })).unwrap_or_default().split(';').filter(|s| !s.is_empty()).map(Into::into).collect() }
 }
 
 fn main() {
