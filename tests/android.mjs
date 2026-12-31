@@ -19,7 +19,7 @@ try {
   adb('install', '-r', 'android/app/build/outputs/apk/debug/app-debug.apk'); sh('pm grant com.filezy.app android.permission.POST_NOTIFICATIONS')
   adb('forward', 'tcp:48800', 'tcp:47800'); adb('forward', 'tcp:48801', 'tcp:47801')
   sh('am start -W -n com.filezy.app/.MainActivity')
-  [dv] = await pw._android.devices(); dv.setDefaultTimeout(30000)
+  ;[dv] = await pw._android.devices(); dv.setDefaultTimeout(30000)
   const p = await (await dv.webView({ pkg: 'com.filezy.app' })).page(); p.setDefaultTimeout(15000)
   await p.getByRole('button', { name: /পরের ধাপ/ }).waitFor(); cap('1-name'); await p.getByRole('button', { name: /পরের ধাপ/ }).click(); await p.getByText('এই ফোন থেকে কী শেয়ার করবেন?').waitFor(); cap('2-share'); await p.getByRole('button', { name: 'শুরু করুন' }).click()
   await p.getByText('এখনো অন্য কোনো ডিভাইস').waitFor(); cap('3-home')

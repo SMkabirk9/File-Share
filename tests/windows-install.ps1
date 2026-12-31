@@ -46,3 +46,4 @@ if (Auto) { throw 'the start-up entry stayed' }
 if ((netsh advfirewall firewall show rule name=Filezy | Out-String) -match 'Rule Name') { throw 'the firewall rule stayed' }
 'WINDOWS INSTALL OK'
 } finally { Get-Process Filezy, filezy-headless -ErrorAction SilentlyContinue | Stop-Process -Force }
+exit 0
