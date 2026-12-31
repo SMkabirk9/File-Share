@@ -35,7 +35,7 @@ pub fn router(n: N) -> Router {
         .route("/v1/offer", post(offers::create))
         .route("/v1/offer/{id}", get(offers::status).delete(offers::withdraw))
         .route("/v1/offer/{id}/{i}", put(offers::upload))
-        .layer(DefaultBodyLimit::disable())
+        .layer(DefaultBodyLimit::max(64 << 20))
         .layer(middleware::from_fn_with_state(n.clone(), who))
         .with_state(n)
 }

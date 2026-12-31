@@ -26,20 +26,20 @@ try {
   sh('am start -W -n com.filezy.app/.MainActivity')
   const [dv] = await pw._android.devices(); dv.setDefaultTimeout(30000)
   const p = await (await dv.webView({ pkg: 'com.filezy.app' })).page(); p.setDefaultTimeout(15000)
-  await p.getByRole('button', { name: /পরের ধাপ/ }).waitFor(); cap('1-name'); await p.getByRole('button', { name: /পরের ধাপ/ }).tap(); await p.getByText('এই ফোন থেকে কী শেয়ার করবেন?').waitFor(); cap('2-share'); await p.getByRole('button', { name: 'শুরু করুন' }).tap()
+  await p.getByRole('button', { name: /পরের ধাপ/ }).waitFor(); cap('1-name'); await p.getByRole('button', { name: /পরের ধাপ/ }).click(); await p.getByText('এই ফোন থেকে কী শেয়ার করবেন?').waitFor(); cap('2-share'); await p.getByRole('button', { name: 'শুরু করুন' }).click()
   await p.getByText('এখনো অন্য কোনো ডিভাইস').waitFor(); cap('3-home')
   await p.evaluate((a) => fetch('/local/add', { method: 'POST', headers: { 'x-fz': '1', 'content-type': 'application/json' }, body: JSON.stringify({ addr: a }) }), `10.0.2.2:${PC.port}`)
-  await p.locator('.card .open').first().tap(); await p.getByRole('option').first().tap(); await p.getByText('ছবি.jpg').waitFor(); cap('4-files')
-  await p.getByLabel('ছবি.jpg বাছাই করুন').tap(); await p.getByRole('button', { name: 'ফোনে কপি করুন' }).tap()
+  await p.locator('.card .open').first().click(); await p.getByRole('option').first().click(); await p.getByText('ছবি.jpg').waitFor(); cap('4-files')
+  await p.getByLabel('ছবি.jpg বাছাই করুন').click(); await p.getByRole('button', { name: 'ফোনে কপি করুন' }).click()
   await until(() => /^30000000$/.test(sh('stat -c %s "/sdcard/Download/Filezy/ছবি.jpg" 2>/dev/null || true')), 'the copied file'); cap('5-copied'); console.log('copy to phone OK')
   // The PC sends; the phone is asked.
   const r = await PC.know({ port: 48800 }); assert(r.id, JSON.stringify(r)); const phone = r.id
   assert.deepEqual(await PC.call(`/x/p/${phone}/roots`), [])
-  await PC.call('/local/send', { peer: phone, items: [join(PC.home, 'ভাগ/নোট.txt')] }); await p.getByRole('dialog').getByText('১টি ফাইল').waitFor(); cap('6-asked'); await p.getByRole('dialog').getByRole('button', { name: 'গ্রহণ করুন' }).tap()
+  await PC.call('/local/send', { peer: phone, items: [join(PC.home, 'ভাগ/নোট.txt')] }); await p.getByRole('dialog').getByText('১টি ফাইল').waitFor(); cap('6-asked'); await p.getByRole('dialog').getByRole('button', { name: 'গ্রহণ করুন' }).click()
   await until(() => sh('cat "/sdcard/Download/Filezy/নোট.txt" 2>/dev/null || true') === 'হ্যালো', 'the sent file'); console.log('send to phone OK')
   // Share a file and a folder with the system's own choosers.
   sh('mkdir -p /sdcard/Pictures/Holiday/Day1 && echo one > /sdcard/Pictures/Holiday/Day1/one.txt && echo two > /sdcard/Pictures/Holiday/two.txt && echo hello > /sdcard/Download/letter.txt'); sh('content call --uri content://media --method scan_volume --arg external_primary || true')
-  await p.goto(p.url().split('#')[0] + '#/share'); await p.getByRole('button', { name: 'ফোল্ডার যোগ করুন' }).tap(); await nap(2500); cap('7-chooser')
+  await p.goto(p.url().split('#')[0] + '#/share'); await p.getByRole('button', { name: 'ফোল্ডার যোগ করুন' }).click(); await nap(2500); cap('7-chooser')
   await tap(/^Show roots$/); cap('7b'); await tap(/^(Android SDK built|sdk_gphone|Pixel|Internal)/i); await tap(/^Pictures$/); await tap(/^Holiday$/); cap('7c'); await tap(/^use this folder$/i); await tap(/^allow$/i)
   await p.getByText('Holiday').waitFor(); cap('8-shared')
   let roots = await PC.call(`/x/p/${phone}/roots`); assert.equal(roots[0].name, 'Holiday')
@@ -47,10 +47,10 @@ try {
   const j = await PC.call('/local/fetch', { peer: phone, root: roots[0].id, items: [''], names: ['Holiday'] }); await until(async () => (await PC.call('/local/jobs')).find((x) => x.id === j.id).state === 'done', 'the folder on the PC')
   const { readFileSync } = await import('node:fs'); assert.equal(readFileSync(join(PC.home, 'Downloads/Filezy/Holiday/Day1/one.txt'), 'utf8'), 'one\n'); console.log('folder from phone OK')
   for (const q of ['..%2F..', 'Day1%2F..%2F..%2FDCIM']) assert((await PC.call(`/x/p/${phone}/list?root=${roots[0].id}&path=${q}`)).error)
-  await p.getByRole('button', { name: 'ছবি, ভিডিও বা ফাইল যোগ করুন' }).tap(); await nap(2000); cap('9-files'); await tap(/^letter\.txt/); await tap(/^(select|open)$/i, 5).catch(() => {}); await p.getByText('letter.txt').waitFor()
+  await p.getByRole('button', { name: 'ছবি, ভিডিও বা ফাইল যোগ করুন' }).click(); await nap(2000); cap('9-files'); await tap(/^letter\.txt/); await tap(/^(select|open)$/i, 5).catch(() => {}); await p.getByText('letter.txt').waitFor()
   roots = await PC.call(`/x/p/${phone}/roots`); const f = roots.find((x) => x.name === 'letter.txt'); assert.equal(f.kind, 'file'); assert(!(await PC.call(`/x/p/${phone}/list?root=home&path=`)).length)
   // From the share menu of another app.
-  sh('am start -a android.intent.action.SEND -t text/plain --es android.intent.extra.TEXT Salam -n com.filezy.app/.MainActivity'); await p.getByText('কোন ডিভাইসে পাঠাবেন?').waitFor(); cap('10-to'); await p.getByRole('dialog').getByRole('button', { name: 'অফিস পিসি' }).tap()
+  sh('am start -a android.intent.action.SEND -t text/plain --es android.intent.extra.TEXT Salam -n com.filezy.app/.MainActivity'); await p.getByText('কোন ডিভাইসে পাঠাবেন?').waitFor(); cap('10-to'); await p.getByRole('dialog').getByRole('button', { name: 'অফিস পিসি' }).click()
   await until(async () => (await PC.call('/local/offers')).some((o) => o.text === 'Salam'), 'the text'); console.log('share menu OK')
   // With the app in the background others still reach it.
   sh('input keyevent HOME'); await nap(20000); assert.equal((await PC.call(`/x/p/${phone}/roots`)).length, 2)

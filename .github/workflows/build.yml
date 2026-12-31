@@ -20,6 +20,8 @@ jobs:
       - run: cd ui && npm ci && npm run build
       - run: cargo test -p filezy-core
       - run: cargo build -p filezy-core
+      - name: Ten PCs on one switch find each other
+        run: sudo tests/discovery.sh 10
       - run: npm i --no-save playwright@1 && npx playwright install --with-deps chromium && sudo apt-get install -y ffmpeg
       - run: SHOTS=shots node tests/ui.mjs
       - uses: actions/upload-artifact@v4
@@ -87,3 +89,20 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: android-shots, path: shots, if-no-files-found: ignore }
+
+  # Puts the results of the newest run in one draft release, which only the repository's owners can see.
+  draft:
+    name: Draft release
+    if: always() && github.event.pull_request.head.repo.full_name == github.repository
+    needs: [interface, windows, android]
+    runs-on: ubuntu-latest
+    permissions: { contents: write }
+    env: { GH_TOKEN: "${{ github.token }}", GH_REPO: "${{ github.repository }}" }
+    steps:
+      - uses: actions/download-artifact@v4
+        with: { path: all }
+      - run: |
+          mkdir up; cp all/Filezy-Windows/*.exe up/ || true
+          for d in screens windows-shots android-shots; do [ -d all/$d ] && (cd all/$d && zip -qr ../../up/$d.zip .); done || true
+          gh release delete newest-test-build --yes || true
+          gh release create newest-test-build --draft --title "Newest test build" --notes "Made from ${{ github.event.pull_request.head.sha }}. Not published." up/*
