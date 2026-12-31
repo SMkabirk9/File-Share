@@ -49,6 +49,7 @@ jobs:
       - name: Build the installer
         run: cd desktop; npm ci; npx tauri build
       - name: Install, start, use and remove
+        timeout-minutes: 8
         run: |
           npm i --no-save playwright@1
           ./tests/windows-install.ps1
