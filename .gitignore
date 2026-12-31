@@ -1,0 +1,12 @@
+target/
+node_modules/
+ui/dist/
+dist/
+*.apk
+*.exe
+*.dll
+*.so
+.gradle/
+android/app/build/
+android/build/
+local.properties
