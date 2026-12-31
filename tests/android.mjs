@@ -9,6 +9,7 @@ const adb = (...a) => execFileSync('adb', a, { maxBuffer: 1e8, timeout: 90000 })
 const cap = (n) => writeFileSync(`${out}/${n}.png`, adb('exec-out', 'screencap', '-p'))
 const until = async (f, w, n = 100) => { for (let i = 0; i < n; i++) { if (await f()) return; await nap(300) } throw new Error('waited in vain: ' + w) }
 // Tap something outside the app's page, found by its words.
+// The driver knows no ignore-case flag.
 async function tap(re, timeout = 15000) { await dv.tap({ text: re }, { timeout }); await nap(1200) }
 let dv
 const PC = await device('অফিস পিসি')
@@ -35,14 +36,14 @@ try {
   // Share a file and a folder with the system's own choosers.
   sh('mkdir -p /sdcard/Pictures/Holiday/Day1 && echo one > /sdcard/Pictures/Holiday/Day1/one.txt && echo two > /sdcard/Pictures/Holiday/two.txt && echo hello > /sdcard/Download/letter.txt'); sh('content call --uri content://media --method scan_volume --arg external_primary || true')
   await p.goto(p.url().split('#')[0] + '#/share'); await p.getByRole('button', { name: 'ফোল্ডার যোগ করুন' }).click(); await nap(2500); cap('7-chooser')
-  await tap(/^Pictures$/); await tap(/^Holiday$/); cap('7c'); await tap(/^use this folder$/i); await tap(/^allow$/i)
+  await tap(/^Pictures$/); await tap(/^Holiday$/); cap('7c'); await tap(/^(USE THIS FOLDER|Use this folder)$/); await tap(/^(ALLOW|Allow)$/)
   await p.getByText('Holiday').waitFor(); cap('8-shared')
   let roots = await PC.call(`/x/p/${phone}/roots`); assert.equal(roots[0].name, 'Holiday')
   const l = await PC.call(`/x/p/${phone}/list?root=${roots[0].id}&path=`); console.log(l); assert.deepEqual(l.map((e) => e.n), ['Day1', 'two.txt'])
   const j = await PC.call('/local/fetch', { peer: phone, root: roots[0].id, items: [''], names: ['Holiday'] }); await until(async () => (await PC.call('/local/jobs')).find((x) => x.id === j.id).state === 'done', 'the folder on the PC')
   const { readFileSync } = await import('node:fs'); assert.equal(readFileSync(join(PC.home, 'Downloads/Filezy/Holiday/Day1/one.txt'), 'utf8'), 'one\n'); console.log('folder from phone OK')
   for (const q of ['..%2F..', 'Day1%2F..%2F..%2FDCIM']) assert((await PC.call(`/x/p/${phone}/list?root=${roots[0].id}&path=${q}`)).error)
-  await p.getByRole('button', { name: 'ছবি, ভিডিও বা ফাইল যোগ করুন' }).click(); await nap(2000); cap('9-files'); await tap(/^letter\.txt/); await tap(/^(select|open)$/i, 3000).catch(() => {}); await p.getByText('letter.txt').waitFor()
+  await p.getByRole('button', { name: 'ছবি, ভিডিও বা ফাইল যোগ করুন' }).click(); await nap(2000); cap('9-files'); await tap(/^letter\.txt/); await tap(/^(SELECT|Select|OPEN|Open)$/, 3000).catch(() => {}); await p.getByText('letter.txt').waitFor()
   roots = await PC.call(`/x/p/${phone}/roots`); const f = roots.find((x) => x.name === 'letter.txt'); assert.equal(f.kind, 'file'); assert(!(await PC.call(`/x/p/${phone}/list?root=home&path=`)).length)
   // From the share menu of another app.
   sh('am start -a android.intent.action.SEND -t text/plain --es android.intent.extra.TEXT Salam -n com.filezy.app/.MainActivity'); await p.getByText('কোন ডিভাইসে পাঠাবেন?').waitFor(); cap('10-to'); await p.getByRole('dialog').getByRole('button', { name: 'অফিস পিসি' }).click()
