@@ -97,7 +97,7 @@ jobs:
   # Puts the results of the newest run in one draft release, which only the repository's owners can see.
   draft:
     name: Draft release
-    if: always() && github.event.pull_request.head.repo.full_name == github.repository
+    if: "!cancelled() && github.event.pull_request.head.repo.full_name == github.repository"
     needs: [interface, windows, android]
     runs-on: ubuntu-latest
     permissions: { contents: write }

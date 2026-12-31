@@ -4,7 +4,9 @@ import { existsSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import os from 'node:os'
 import assert from 'node:assert/strict'
-const b = await pw.chromium.connectOverCDP('http://127.0.0.1:9333'), p = b.contexts()[0].pages()[0]
+const b = await pw.chromium.connectOverCDP('http://127.0.0.1:9333'), c0 = b.contexts()[0]
+let p; for (let i = 0; i < 100 && !p; i++) { p = c0.pages().find((x) => x.url().startsWith('http://127.0.0.1')); if (!p) await new Promise((r) => setTimeout(r, 200)) }
+if (!p) { console.error('no page', c0.pages().map((x) => x.url())); process.exit(1) }
 p.setDefaultTimeout(15000)
 const B = await device('ম্যানেজার পিসি')
 let bad = 0
