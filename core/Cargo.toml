@@ -1,0 +1,59 @@
+[package]
+name = "filezy-core"
+version = "1.0.0"
+edition = "2021"
+license = "MIT"
+
+[lib]
+name = "filezy_core"
+
+[[bin]]
+name = "filezy-headless"
+path = "src/bin/headless.rs"
+
+[dependencies]
+tokio = { version = "1", features = ["rt-multi-thread", "net", "io-util", "time", "sync", "macros", "fs"] }
+tokio-util = { version = "0.7", features = ["io", "io-util", "rt"] }
+tokio-stream = { version = "0.1", features = ["sync"] }
+futures = "0.3"
+axum = { version = "0.8", default-features = false, features = ["http1", "json", "query", "tokio", "matched-path"] }
+hyper = { version = "1", features = ["server", "http1"] }
+hyper-util = { version = "0.1", features = ["tokio", "server", "http1", "service"] }
+tower = { version = "0.5", features = ["util"] }
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
+tokio-rustls = { version = "0.26", default-features = false, features = ["ring", "tls12"] }
+rcgen = { version = "0.13", default-features = false, features = ["ring", "pem"] }
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls-manual-roots-no-provider", "stream", "json"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+bytes = "1"
+sha2 = "0.10"
+argon2 = "0.5"
+rand = "0.8"
+hex = "0.4"
+socket2 = { version = "0.5", features = ["all"] }
+if-addrs = "0.13"
+mime_guess = "2"
+include_dir = "0.7"
+qrcode = { version = "0.14", default-features = false, features = ["svg"] }
+zip = { version = "9", default-features = false }
+image = { version = "0.25", default-features = false, features = ["jpeg", "png", "webp", "bmp", "gif"] }
+percent-encoding = "2"
+filetime = "0.2"
+anyhow = "1"
+parking_lot = "0.12"
+
+[target.'cfg(not(target_os = "android"))'.dependencies]
+trash = "5"
+
+[target.'cfg(windows)'.dependencies]
+libloading = "0.8"
+windows = { version = "0.58", features = [
+  "Win32_Foundation", "Win32_Graphics_Gdi", "Win32_Graphics_Printing", "Win32_Storage_FileSystem",
+  "Win32_Storage_Xps", "Win32_System_Power", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging", "Win32_System_Threading"] }
+
+[dev-dependencies]
+tempfile = "3"
+reqwest = { version = "0.12", default-features = false, features = ["cookies"] }
+zip = { version = "9", default-features = false }
+

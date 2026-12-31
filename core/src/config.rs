@@ -1,0 +1,103 @@
+//! Settings that survive a restart, stored as one JSON file.
+use serde::{Deserialize, Serialize};
+use std::{collections::HashMap, path::{Path, PathBuf}};
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "lowercase")]
+pub enum Mode { #[default] Unset, Open, Limited, Password }
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "lowercase")]
+pub enum Receive { #[default] Ask, Auto, Off }
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct Share {
+    pub id: String,
+    /// A file system path, or a content:// address on Android.
+    pub path: String,
+    pub name: String,
+    #[serde(default)]
+    pub dir: bool,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct Known { pub id: String, pub name: String }
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct Session { pub hash: String, pub who: String, pub until: u64 }
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Config {
+    pub name: String,
+    pub lang: String,
+    pub theme: String,
+    pub mode: Mode,
+    pub pw_hash: String,
+    pub shares: Vec<Share>,
+    pub usb_shared: Vec<String>,
+    pub usb_ignored: Vec<String>,
+    pub allow_write: bool,
+    pub show_hidden: bool,
+    pub allow_browser: bool,
+    pub receive: Receive,
+    pub trusted: Vec<Known>,
+    pub blocked: Vec<Known>,
+    pub printers: Vec<String>,
+    pub download_dir: String,
+    pub autostart: bool,
+    pub sessions: Vec<Session>,
+    pub peer_tokens: HashMap<String, String>,
+    pub manual_peers: Vec<String>,
+}
+
+impl Default for Config {
+    fn default() -> Self {
+        Config {
+            name: String::new(), lang: "bn".into(), theme: "auto".into(), mode: Mode::Unset, pw_hash: String::new(),
+            shares: vec![], usb_shared: vec![], usb_ignored: vec![], allow_write: false, show_hidden: false,
+            allow_browser: true, receive: Receive::Ask, trusted: vec![], blocked: vec![], printers: vec![],
+            download_dir: String::new(), autostart: true, sessions: vec![], peer_tokens: HashMap::new(), manual_peers: vec![],
+        }
+    }
+}
+
+impl Config {
+    pub fn load(dir: &Path) -> Config {
+        for f in ["config.json", "config.json.bak"] {
+            if let Ok(s) = std::fs::read(dir.join(f)) {
+                match serde_json::from_slice(&s) {
+                    Ok(c) => return c,
+                    Err(_) => { let _ = std::fs::copy(dir.join(f), dir.join(format!("{f}.broken"))); }
+                }
+            }
+        }
+        Config::default()
+    }
+    pub fn save(&self, dir: &Path) -> std::io::Result<()> {
+        write_atomic(&dir.join("config.json"), &serde_json::to_vec_pretty(self).unwrap())
+    }
+}
+
+/// Write to a side file and swap it in, so a power cut never leaves half a file.
+pub fn write_atomic(path: &Path, data: &[u8]) -> std::io::Result<()> {
+    use std::io::Write;
+    let tmp: PathBuf = path.with_extension("tmp");
+    let mut f = std::fs::File::create(&tmp)?;
+    f.write_all(data)?;
+    f.sync_all()?;
+    drop(f);
+    if path.exists() { let _ = std::fs::copy(path, format!("{}.bak", path.display())); }
+    std::fs::rename(&tmp, path)
+}
+
+pub fn now() -> u64 {
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0)
+}
+
+pub fn rand_id(bytes: usize) -> String {
+    use rand::RngCore;
+    let mut b = vec![0u8; bytes];
+    rand::rngs::OsRng.fill_bytes(&mut b);
+    hex::encode(b)
+}
