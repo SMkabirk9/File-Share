@@ -32,7 +32,14 @@ fn show(app: &AppHandle) {
     let url: tauri::Url = n.owner_url().parse().unwrap();
     let (host, port, app2) = (url.host_str().unwrap_or("").to_string(), url.port(), app.clone());
     let dir = n.dir.join("window");
-    let r = WebviewWindowBuilder::new(app, "main", WebviewUrl::External(url)).title("Filezy").inner_size(1180.0, 760.0).min_inner_size(420.0, 520.0).center().data_directory(dir)
+    let b = WebviewWindowBuilder::new(app, "main", WebviewUrl::External(url)).title("Filezy").inner_size(1180.0, 760.0).min_inner_size(420.0, 520.0).center().data_directory(dir);
+    // The automatic tests drive this window through the browser engine's own debugging port.
+    #[cfg(windows)]
+    let b = match std::env::var("FILEZY_TEST_PORT").ok().and_then(|p| p.parse::<u16>().ok()) {
+        Some(p) => b.additional_browser_args(&format!("--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection --remote-debugging-port={p}")),
+        None => b,
+    };
+    let r = b
         // The window shows this program only. Links from others open in the normal browser.
         .on_navigation({ let app = app.clone(); move |u| {
             let own = u.host_str() == Some(&host) && u.port() == port || matches!(u.scheme(), "blob" | "about");

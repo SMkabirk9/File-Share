@@ -16,9 +16,11 @@ if (-not (Test-Path $exe)) { throw 'not installed' }
 if (-not (Test-Path "$env:ProgramFiles\Filezy\pdfium.dll")) { throw 'pdfium.dll is missing' }
 $rule = netsh advfirewall firewall show rule name=Filezy verbose | Out-String; $rule
 if ($rule -notmatch 'Filezy\.exe') { throw 'no firewall rule' }
-$env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS = '--remote-debugging-port=9333'
+$env:FILEZY_TEST_PORT = '9333'
 $t = Get-Date; Start-Process $exe
-for ($i = 0; $i -lt 150; $i++) { try { Invoke-WebRequest http://127.0.0.1:9333/json -UseBasicParsing | Out-Null; break } catch { Start-Sleep -Milliseconds 200 } }
+$ready = $false
+while (-not $ready -and ((Get-Date) - $t).TotalSeconds -lt 60) { try { Invoke-WebRequest http://127.0.0.1:9333/json -UseBasicParsing -TimeoutSec 2 | Out-Null; $ready = $true } catch { Start-Sleep -Milliseconds 100 } }
+if (-not $ready) { Shot 'no-window'; Get-CimInstance Win32_Process | Where-Object Name -match 'Filezy|msedgewebview2' | ForEach-Object { $_.Name + ' ' + $_.CommandLine }; throw 'the window does not answer' }
 "Window ready after {0:N1} s" -f ((Get-Date) - $t).TotalSeconds
 node tests/windows-app.mjs; $code = $LASTEXITCODE
 Shot 'desktop'

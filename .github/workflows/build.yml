@@ -17,6 +17,7 @@ jobs:
       - uses: actions/setup-node@v4
         with: { node-version: 22 }
       - uses: Swatinem/rust-cache@v2
+        with: { cache-on-failure: true }
       - run: cd ui && npm ci && npm run build
       - run: cargo test -p filezy-core
       - run: cargo build -p filezy-core
@@ -37,6 +38,7 @@ jobs:
       - uses: actions/setup-node@v4
         with: { node-version: 22 }
       - uses: Swatinem/rust-cache@v2
+        with: { cache-on-failure: true }
       - run: cd ui; npm ci; npm run build
       - run: python desktop/get_pdfium.py
       - run: cargo test -p filezy-core
@@ -72,6 +74,7 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with: { gradle-version: 8.14.3 }
       - uses: Swatinem/rust-cache@v2
+        with: { cache-on-failure: true }
       - run: rustup target add aarch64-linux-android armv7-linux-androideabi x86_64-linux-android
       - run: cd ui && npm ci && npm run build
       - run: ANDROID_NDK_HOME=${ANDROID_NDK_HOME:-$ANDROID_NDK_LATEST_HOME} android/build-native.sh
