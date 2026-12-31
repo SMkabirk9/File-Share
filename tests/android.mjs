@@ -5,7 +5,7 @@ import { mkdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import assert from 'node:assert/strict'
 const out = process.env.SHOTS || 'shots'; mkdirSync(out, { recursive: true })
-const adb = (...a) => execFileSync('adb', a, { maxBuffer: 1e8 }), sh = (c) => adb('shell', c).toString().trim(), nap = (t) => new Promise((r) => setTimeout(r, t))
+const adb = (...a) => execFileSync('adb', a, { maxBuffer: 1e8, timeout: 90000 }), sh = (c) => adb('shell', c).toString().trim(), nap = (t) => new Promise((r) => setTimeout(r, t))
 const cap = (n) => writeFileSync(`${out}/${n}.png`, adb('exec-out', 'screencap', '-p'))
 const until = async (f, w, n = 100) => { for (let i = 0; i < n; i++) { if (await f()) return; await nap(300) } throw new Error('waited in vain: ' + w) }
 // Tap something outside the app's page, found by its words.
@@ -19,6 +19,7 @@ async function tap(re, n = 40) {
 }
 const PC = await device('অফিস পিসি')
 let bad = 0
+setTimeout(() => { console.error('took too long'); try { cap('fail'); writeFileSync(`${out}/log.txt`, adb('logcat', '-d', '-t', '1500')) } catch {} process.exit(1) }, 480000).unref()
 try {
   files(PC.home, { 'ভাগ/ছবি.jpg': Buffer.alloc(30e6, 'photo'), 'ভাগ/নোট.txt': 'হ্যালো' }); await PC.call('/local/settings', { mode: 'limited' }); await PC.call('/local/share', { items: [join(PC.home, 'ভাগ')] })
   adb('install', '-r', 'android/app/build/outputs/apk/debug/app-debug.apk'); sh('pm grant com.filezy.app android.permission.POST_NOTIFICATIONS')
