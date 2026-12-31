@@ -97,7 +97,8 @@ export function why(e) {
 let tid = 0
 export function toast(text, o = {}) {
   const id = ++tid
-  s.toasts.push({ id, text, ...o })
+  // A "started" note has done its work once anything newer comes.
+  s.toasts = [...s.toasts.filter((x) => !x.brief), { id, text, ...o }]
   if (s.toasts.length > 4) s.toasts.shift()
   setTimeout(() => { s.toasts = s.toasts.filter((x) => x.id !== id) }, o.stay || (o.bad ? 8000 : 4500))
 }
@@ -166,7 +167,7 @@ export async function copy(id, items, dest = '') {
   if (s.me.owner) {
     try {
       for (const [root, v] of by(items)) await api('/local/fetch', { peer: id, root, items: v.map((i) => i.path), names: v.map((i) => i.name), dest })
-      toast(t('কপি শুরু হয়েছে', 'Copy started'), { act: t('অগ্রগতি', 'Progress'), run: () => go('moves') })
+      toast(t('কপি শুরু হয়েছে', 'Copy started'), { act: t('অগ্রগতি', 'Progress'), run: () => go('moves'), brief: true })
     } catch (e) { fail(e) }
     return
   }
@@ -180,7 +181,7 @@ export async function copy(id, items, dest = '') {
 function save(u) { const a = document.createElement('a'); a.href = u; a.download = ''; document.body.append(a); a.click(); a.remove() }
 
 export async function send(id, paths, where = {}) {
-  try { await api('/local/send', { peer: id, items: paths, ...where }); toast(t('পাঠানো শুরু হয়েছে', 'Sending started'), { act: t('অগ্রগতি', 'Progress'), run: () => go('moves') }) } catch (e) { fail(e) }
+  try { await api('/local/send', { peer: id, items: paths, ...where }); toast(t('পাঠানো শুরু হয়েছে', 'Sending started'), { act: t('অগ্রগতি', 'Progress'), run: () => go('moves'), brief: true }) } catch (e) { fail(e) }
 }
 
 /** From a phone browser: ask first, then upload, continuing where a lost connection left off. */

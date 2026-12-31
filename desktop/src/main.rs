@@ -32,7 +32,10 @@ fn show(app: &AppHandle) {
     let url: tauri::Url = n.owner_url().parse().unwrap();
     let (host, port, app2) = (url.host_str().unwrap_or("").to_string(), url.port(), app.clone());
     let dir = n.dir.join("window");
-    let b = WebviewWindowBuilder::new(app, "main", WebviewUrl::External(url)).title("Filezy").inner_size(1180.0, 760.0).min_inner_size(420.0, 520.0).center().data_directory(dir);
+    // Small laptop screens (1366 x 768) must fit the whole window above the taskbar.
+    let (mut w, mut h) = (1180.0f64, 760.0f64);
+    if let Ok(Some(m)) = app.primary_monitor() { let a = m.work_area().size.to_logical::<f64>(m.scale_factor()); w = w.min(a.width - 24.0).max(420.0); h = h.min(a.height - 48.0).max(520.0); }
+    let b = WebviewWindowBuilder::new(app, "main", WebviewUrl::External(url)).title("Filezy").inner_size(w, h).min_inner_size(420.0, 520.0).center().data_directory(dir);
     // The automatic tests drive this window through the browser engine's own debugging port.
     #[cfg(windows)]
     let b = match std::env::var("FILEZY_TEST_PORT").ok().and_then(|p| p.parse::<u16>().ok()) {

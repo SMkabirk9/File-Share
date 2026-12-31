@@ -8,4 +8,6 @@
 !macro NSIS_HOOK_POSTUNINSTALL
   nsExec::Exec 'netsh advfirewall firewall delete rule name="Filezy"'
   Pop $0
+  DeleteRegValue HKLM "Software\Microsoft\Windows\CurrentVersion\Run" "Filezy"
+  DeleteRegValue HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "Filezy"
 !macroend

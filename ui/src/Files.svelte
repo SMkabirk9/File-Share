@@ -116,7 +116,9 @@
     try { await api(at(id, 'auth'), { password: pw }); pw = ''; if (p) p.locked = false; last = ''; roots = []; await open() } catch (x) { pwErr = why(x) }
     pwBusy = false
   }
-  async function copyTo() { const d = await pick('folder'); if (d[0]) copy(id, picked, d[0].path) }
+  async function copyTo() { const d = await pick('folder'); if (d[0]) take(d[0].path) }
+  // The bar at the bottom has done its work once the copy runs.
+  function take(dest) { copy(id, picked, dest); sel = new Set() }
   async function sendHere() { const v = await pick('send'); if (v.length) send(id, v.map((x) => x.path), { root, path }) }
   function putHere(e) { const v = [...e.target.files]; e.target.value = ''; if (v.length) upload(id, v, { root, path }) }
   const locked = $derived(err?.code === 'password' || (p?.locked && !busy && err))
@@ -201,7 +203,7 @@
       {/if}
       {#if picked.length === 1 && !picked[0].dir && canPrint(picked[0].name)}<button class={narrow ? 'ico' : 'btn'} aria-label={t('প্রিন্ট করুন', 'Print')} onclick={() => (s.dlg = { k: 'print', src: { peer: id, root: picked[0].root, path: picked[0].path, name: picked[0].name } })}><Printer size={18} />{#if !narrow}{t('প্রিন্ট করুন', 'Print')}{/if}</button>{/if}
       {#if owner && !narrow && !s.me.phone}<button class="ico" title={t('অন্য ফোল্ডারে কপি করুন', 'Copy to another folder')} aria-label={t('অন্য ফোল্ডারে কপি করুন', 'Copy to another folder')} onclick={copyTo}><FolderInput size={20} /></button>{/if}
-      <button class="btn main" onclick={() => copy(id, picked)}>{#if owner}<Copy size={17} />{s.me.phone ? t('ফোনে কপি করুন', 'Copy to phone') : narrow ? t('কপি করুন', 'Copy') : t('এই পিসিতে কপি করুন', 'Copy to this PC')}{:else}<Download size={17} />{t('ডাউনলোড করুন', 'Download')}{/if}</button>
+      <button class="btn main" onclick={() => take()}>{#if owner}<Copy size={17} />{s.me.phone ? t('ফোনে কপি করুন', 'Copy to phone') : narrow ? t('কপি করুন', 'Copy') : t('এই পিসিতে কপি করুন', 'Copy to this PC')}{:else}<Download size={17} />{t('ডাউনলোড করুন', 'Download')}{/if}</button>
     </div>
   {/if}
 </div>

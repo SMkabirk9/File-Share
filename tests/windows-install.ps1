@@ -25,7 +25,9 @@ if (-not $ready) { Shot 'no-window'; Get-CimInstance Win32_Process | Where-Objec
 node tests/windows-app.mjs; $code = $LASTEXITCODE
 Shot 'desktop'
 if ($code) { throw 'the window test failed' }
-if (-not (Get-ItemProperty HKCU:\Software\Microsoft\Windows\CurrentVersion\Run).Filezy) { throw 'does not start with Windows' }
+# An administrator's session registers it for everybody, a normal one for that person.
+function Auto { @('HKCU:', 'HKLM:') | ForEach-Object { (Get-ItemProperty "$_\Software\Microsoft\Windows\CurrentVersion\Run" -ErrorAction SilentlyContinue).Filezy } | Where-Object { $_ } }
+"Start-up entry: $(Auto)"; if ("$(Auto)" -notmatch 'Filezy\.exe.*--hidden') { throw 'does not start with Windows' }
 # A second start shows the first one instead of running twice.
 Start-Process $exe; Start-Sleep 3
 if (@(Get-Process Filezy).Count -ne 1) { throw 'running twice' }
@@ -40,6 +42,7 @@ if (-not (Test-Path $exe)) { throw 'upgrade failed' }
 Get-Process Filezy -ErrorAction SilentlyContinue | Stop-Process -Force
 Run "$env:ProgramFiles\Filezy\uninstall.exe" 'Removing'; Start-Sleep 8
 if (Test-Path $exe) { throw 'not removed' }
+if (Auto) { throw 'the start-up entry stayed' }
 if ((netsh advfirewall firewall show rule name=Filezy | Out-String) -match 'Rule Name') { throw 'the firewall rule stayed' }
 'WINDOWS INSTALL OK'
 } finally { Get-Process Filezy, filezy-headless -ErrorAction SilentlyContinue | Stop-Process -Force }
