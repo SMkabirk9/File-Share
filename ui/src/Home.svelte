@@ -1,5 +1,5 @@
 <script>
-  import { Printer, Plus, Radar, Smartphone, Lock, Send, Pin, PinOn, X } from './icons.js'
+  import { Printer, Plus, Radar, Smartphone, Lock, Send, Pin, PinOn, X, Search, Tell } from './icons.js'
   import { s, t, n, go, api, fail, toast, pin, pinned, sorted, dev } from './store.svelte.js'
   import Glyph from './Glyph.svelte'
   import Kind from './Kind.svelte'
@@ -9,6 +9,8 @@
   const look = () => api('/local/check').then((v) => (net = v)).catch(() => {})
   if (s.me.owner && s.me.os === 'windows') look()
   async function open() { fixing = true; try { await api('/local/open', { path: 'private' }) } catch (e) { fail(e) } await look(); fixing = false; if (net?.profile !== 'public') { toast(t('নেটওয়ার্ক ঠিক হয়েছে', 'The network is set')); scan() } }
+  let word = $state(''), hide = $state(localStorage.newer || '')
+  const fresh = $derived(owner && s.st.newer && s.st.newer.version !== hide ? s.st.newer : null)
   let fixing = $state(false), asked = $state(false)
   async function scan() {
     busy = asked = true
@@ -24,11 +26,14 @@
   <header class="row wrap">
     <h1 class="grow">{owner ? t('আপনার নেটওয়ার্কের ডিভাইস', 'Devices on your network') : s.me.name}</h1>
     {#if owner}
+      <button class="btn" disabled={!s.peers.length} onclick={() => (s.dlg = { k: 'to', paths: [] })}><Send size={18} />{t('পাঠান', 'Send')}</button>
       <button class="btn" onclick={scan} disabled={busy}><Radar size={18} />{busy ? t('খোঁজা হচ্ছে…', 'Searching…') : t('আবার খুঁজুন', 'Search again')}</button>
       <button class="btn" onclick={() => (s.dlg = { k: 'printfile' })}><Printer size={18} />{t('ফাইল প্রিন্ট করুন', 'Print a file')}</button>
     {/if}
   </header>
   {#if !owner}<p class="dim">{t(`“${s.me.name}” পিসির মাধ্যমে আপনি এই নেটওয়ার্কের ডিভাইসগুলো দেখছেন। একটি বেছে নিন।`, `You see the devices of this network through “${s.me.name}”. Choose one.`)}</p>{/if}
+  {#if fresh}<div class="set"><div class="row wrap"><Tell size={22} /><div class="grow"><b>{t(`Filezy ${fresh.version} এসেছে`, `Filezy ${fresh.version} is out`)}</b><div class="small dim">{t('নামিয়ে ইনস্টল করলে আপনার সব সেটিংস আর শেয়ার আগের মতোই থাকবে।', 'Install it over this one; your settings and shares stay.')}</div></div><button class="btn" onclick={() => (localStorage.newer = hide = fresh.version)}>{t('পরে', 'Later')}</button><a class="btn main" href={fresh.url} target="_blank" rel="noopener noreferrer">{t('দেখুন', 'View')}</a></div></div>{/if}
+  {#if s.peers.length}<form class="find" onsubmit={(e) => { e.preventDefault(); if (word.trim()) go('find', word.trim()) }}><Search size={18} /><input type="search" bind:value={word} placeholder={t('সব ডিভাইসে একসাথে ফাইল খুঁজুন', 'Search files on all devices')} aria-label={t('সব ডিভাইসে একসাথে ফাইল খুঁজুন', 'Search files on all devices')} />{#if word.trim()}<button class="go">{t('খুঁজুন', 'Search')}</button>{/if}</form>{/if}
   {#if net?.profile === 'public'}
     <div class="fix row wrap"><div class="grow"><b>{t('উইন্ডোজ এখন অন্য ডিভাইসকে ঢুকতে দিচ্ছে না', 'Windows is keeping other devices out')}</b><div>{t('এই নেটওয়ার্ক “Public” করা আছে। বাসা বা অফিসের নিজের নেটওয়ার্ক হলে এটি “Private” করে দিন। উইন্ডোজ একবার অনুমতি চাইবে।', 'This network is set to “Public”. If it is your own home or office network, make it “Private”. Windows asks for permission once.')}</div></div>
       <button class="btn main" disabled={fixing} onclick={open}>{t('Private করুন', 'Make it private')}</button></div>
@@ -77,6 +82,7 @@
   {/if}
 </div></div>
 <style>
+  .go { color: var(--accent); font-weight: 600; padding: 6px 12px }
   .in { max-width: 1080px !important }
   .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(290px, 1fr)); gap: 14px }
   .card { background: var(--panel); box-shadow: var(--hi); border: 1px solid var(--line); border-radius: 12px; display: flex; align-items: center; padding-right: 8px; }

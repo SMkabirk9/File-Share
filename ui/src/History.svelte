@@ -5,14 +5,14 @@
   let wait
   const load = () => api('/local/log').then((v) => { log = v; ready = true }, () => {})
   $effect(() => { s.log; clearTimeout(wait); wait = setTimeout(load, ready ? 800 : 0); return () => clearTimeout(wait) })
-  const G = { got: 'in', received: 'in', copy: 'out', view: 'out', gave: 'out', share: 'mine', unshare: 'mine', audience: 'mine' }
+  const G = { got: 'in', received: 'in', copy: 'out', view: 'out', gave: 'out', share: 'mine', unshare: 'mine', audience: 'mine', ended: 'mine', opened: 'in' }
   const I = { in: ArrowDown, out: ArrowUp, mine: Share, login: Lock, wrong_password: Lock, print: Printer, text: MessageSquareText, binned: Trash2, delete: Trash2 }
   const tabs = $derived([['', t('সব', 'All')], ['in', t('এসেছে', 'Came in')], ['out', t('গেছে', 'Went out')], ['mine', t('শেয়ার করা', 'Shared')], ['rest', t('অন্যান্য', 'Other')]])
   const say = (l) => ({
     got: t(`${l.who} থেকে কপি করেছেন`, `You copied from ${l.who}`), received: t(`${l.who} পাঠিয়েছে`, `${l.who} sent`), gave: t(`${l.who}-কে পাঠিয়েছেন`, `You sent to ${l.who}`),
     copy: t(`${l.who} কপি করেছে বা দেখেছে`, `${l.who} copied or viewed`), view: t(`${l.who} এই ডিভাইসের মাধ্যমে দেখেছে`, `${l.who} viewed through this device`), share: l.who ? t(`আপনি শেয়ার করেছেন, পাবে শুধু: ${l.who}`, `You shared with ${l.who}`) : t('আপনি সবার সঙ্গে শেয়ার করেছেন', 'You shared with everyone'), audience: l.who ? t(`এখন থেকে পাবে শুধু: ${l.who}`, `Now only for ${l.who}`) : t('এখন থেকে সবাই পাবে', 'Now for everyone'), unshare: t('আপনি শেয়ার থেকে বাদ দিয়েছেন', 'You stopped sharing'),
     login: t(`${l.who} পাসওয়ার্ড দিয়ে ঢুকেছে`, `${l.who} signed in`), wrong_password: t(`${l.who} ভুল পাসওয়ার্ড দিয়েছে`, `${l.who} entered a wrong password`), print: t(`${l.who} প্রিন্ট দিয়েছে`, `${l.who} printed`), text: t(`${l.who} লেখা পাঠিয়েছে`, `${l.who} sent a text`),
-    mkdir: t(`${l.who} ফোল্ডার বানিয়েছে`, `${l.who} made a folder`), rename: t(`${l.who} নাম বদলেছে`, `${l.who} renamed`), delete: t(`${l.who} মুছেছে`, `${l.who} deleted`), binned: t('আপনি মুছেছেন', 'You deleted') }[l.what] || l.what)
+    mkdir: t(`${l.who} ফোল্ডার বানিয়েছে`, `${l.who} made a folder`), rename: t(`${l.who} নাম বদলেছে`, `${l.who} renamed`), delete: t(`${l.who} মুছেছে`, `${l.who} deleted`), binned: t('আপনি মুছেছেন', 'You deleted'), ended: t('সময় শেষ, শেয়ার বন্ধ হয়েছে', 'Time was up, no longer shared'), opened: t(`${l.who} থেকে কপি না করে খুলে দেখেছেন`, `You opened from ${l.who} without copying`) }[l.what] || l.what)
   const files = (l) => l.files || []
   const base = (p) => p.split(/[\\/]/).filter(Boolean).pop() || p
   const rows = $derived.by(() => { const f = find.trim().toLowerCase(); return log.filter((l) => (!kind || (G[l.what] || 'rest') === kind) && (!f || (l.who + ' ' + l.item + ' ' + files(l).join(' ')).toLowerCase().includes(f))) })

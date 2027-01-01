@@ -1,20 +1,22 @@
 <script>
-  import { Pause, Play, X, FolderOpen, Copy, RotateCw, Printer, ArrowDown, ArrowUp, Trash2, History } from './icons.js'
-  import { s, t, n, size, when, left, api, tell, why, toast } from './store.svelte.js'
+  import { Pause, Play, X, FolderOpen, Copy, RotateCw, Printer, ArrowDown, ArrowUp, Trash2, History, Pulse } from './icons.js'
+  import { s, t, n, size, when, left, api, tell, why, toast, go } from './store.svelte.js'
   const owner = $derived(s.me.owner)
   const act = (id, what) => tell(api(`/local/jobs/${id}/${what}`, {}))
   const say = (id, what) => tell(api(`/local/offers/${id}/${what}`, {}))
-  const live = (j) => ['queued', 'running', 'waiting', 'asking', 'paused'].includes(j.state)
+  const live = (j) => ['clash', 'queued', 'running', 'waiting', 'asking', 'paused'].includes(j.state)
   const now = $derived(s.jobs.filter(live)), past = $derived(s.jobs.filter((j) => !live(j)))
   const asks = $derived(s.offers.filter((o) => o.state === 'waiting')), coming = $derived(s.offers.filter((o) => o.state === 'accepted')), texts = $derived(s.offers.filter((o) => o.text && o.state !== 'waiting'))
   const prints = $derived(s.prints.filter((p) => !['done', 'cancelled'].includes(p.state)))
   function line(j) {
+    if (j.state === 'clash') return j.taken_n === 1 ? t(`“${j.taken[0]}” নামে আগে থেকেই একটি আছে। কী করবেন?`, `“${j.taken[0]}” is already there. What now?`) : t(`${n(j.taken_n)}টি ফাইল আগে থেকেই আছে। কী করবেন?`, `${j.taken_n} files are already there. What now?`)
     if (j.state === 'queued') return t('অপেক্ষায় আছে', 'Waiting its turn')
     if (j.state === 'asking') return t(`${j.peer_name}-এর সম্মতির অপেক্ষা`, `Waiting for ${j.peer_name} to accept`)
     if (j.state === 'waiting') return t('সংযোগ নেই, ফিরে এলে নিজে থেকেই চলবে', 'No connection, continues by itself')
     if (j.state === 'paused') return t('থামানো আছে', 'Paused')
     if (j.state === 'error') return why(j.error)
     if (j.state === 'cancelled') return t('বাতিল করা হয়েছে', 'Cancelled')
+    if (j.state === 'done' && !j.count) return t('আগেরগুলোই রাখা হয়েছে, নতুন কিছু নেওয়া হয়নি', 'The old ones were kept, nothing new was copied') + `, ${when(j.at)}`
     if (j.state === 'done') return (j.failed ? t(`${n(j.failed)}টি ফাইল বাদ পড়েছে: ${j.failed_names.join(', ')}`, `${j.failed} files left out: ${j.failed_names.join(', ')}`) : t(`${n(j.count)}টি ফাইল, ${size(j.total)}`, `${j.count} files, ${size(j.total)}`)) + `, ${when(j.at)}`
     if (!j.scanned) return t('ফাইল গোনা হচ্ছে…', 'Counting files…')
     return `${size(j.got)} / ${size(j.total)}` + (j.speed ? `, ${size(j.speed)}/s, ${left((j.total - j.got) / j.speed)}` : '')
@@ -23,13 +25,14 @@
   const pst = $derived({ queued: t('অপেক্ষায় আছে', 'Waiting'), converting: t('প্রস্তুত হচ্ছে', 'Preparing'), printing: t('প্রিন্টারে যাচ্ছে', 'Going to the printer') })
 </script>
 {#snippet job(j)}
-  <div class="row j">
+  <div class="row j" class:wrap={j.state === 'clash'}>
     <span class="dir" title={j.get ? t('আসছে', 'Incoming') : t('যাচ্ছে', 'Outgoing')}>{#if j.get}<ArrowDown size={19} />{:else}<ArrowUp size={19} />{/if}</span>
     <div class="grow">
-      <div class="row nm"><b class="cut">{j.title}</b><span class="small dim who cut">{j.get ? t(`${j.peer_name} থেকে`, `from ${j.peer_name}`) : t(`${j.peer_name}-এ`, `to ${j.peer_name}`)}</span></div>
+      <div class="row nm"><b class="cut">{j.title}</b><span class="small dim who cut">{j.open ? t(`${j.peer_name} থেকে, শুধু খুলে দেখার জন্য`, `from ${j.peer_name}, only to open`) : j.get ? t(`${j.peer_name} থেকে`, `from ${j.peer_name}`) : t(`${j.peer_name}-এ`, `to ${j.peer_name}`)}</span></div>
       {#if live(j)}<div class="bar" class:wait={j.state !== 'running'} role="progressbar" aria-valuenow={j.total ? Math.floor((j.got / j.total) * 100) : 0} aria-valuemin="0" aria-valuemax="100" aria-label={j.title}><i style:width="{j.total ? (j.got / j.total) * 100 : 0}%"></i></div>{/if}
       <div class="small" class:bad={j.state === 'error' || j.failed} class:dim={j.state !== 'error' && !j.failed}>{line(j)}</div>
     </div>
+    {#if j.state === 'clash'}{#each [['skip', t('বাদ দিন', 'Skip')], ['replace', t('বদলে দিন', 'Replace')], ['both', t('দুটোই রাখুন', 'Keep both')]] as [k, a] (k)}<button class="btn" onclick={() => act(j.id, k)}>{a}</button>{/each}{/if}
     {#if ['running', 'waiting', 'queued'].includes(j.state)}<button class="ico" onclick={() => act(j.id, 'pause')} aria-label={t('থামান', 'Pause')} title={t('থামান', 'Pause')}><Pause size={19} /></button>{/if}
     {#if j.state === 'paused'}<button class="ico" onclick={() => act(j.id, 'resume')} aria-label={t('চালান', 'Resume')} title={t('চালান', 'Resume')}><Play size={19} /></button>{/if}
     {#if j.state === 'error' || j.state === 'cancelled' || (j.state === 'done' && j.failed)}<button class="ico" onclick={() => act(j.id, 'retry')} aria-label={t('আবার চেষ্টা করুন', 'Try again')} title={t('আবার চেষ্টা করুন', 'Try again')}><RotateCw size={18} /></button>{/if}
@@ -38,7 +41,7 @@
   </div>
 {/snippet}
 <div class="page"><div class="in">
-  <div class="row"><h1 class="grow">{owner ? t('আদান-প্রদান', 'Transfers') : t('পাঠানো ফাইল', 'Sent files')}</h1>{#if owner}<button class="btn" onclick={() => go('history')}><History size={18} />{t('ইতিহাস', 'History')}</button>{/if}</div>
+  <div class="row"><h1 class="grow">{owner ? t('আদান-প্রদান', 'Transfers') : t('পাঠানো ফাইল', 'Sent files')}</h1>{#if owner}<button class="btn" onclick={() => go('live')}><Pulse size={18} />{t('লাইভ', 'Live')}</button><button class="btn" onclick={() => go('history')}><History size={18} />{t('ইতিহাস', 'History')}</button>{/if}</div>
   {#if asks.length}<section class="sect">
     {#each asks as o (o.id)}<div class="ask">
       <div><b>{t(`${o.name} আপনাকে ${n(o.count)}টি ফাইল পাঠাতে চায় (${size(o.total)})`, `${o.name} wants to send you ${o.count} files (${size(o.total)})`)}</b><div class="small cut">{o.files.join(', ')}{o.count > 5 ? '…' : ''}</div></div>

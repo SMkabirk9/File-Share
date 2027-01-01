@@ -1,5 +1,5 @@
 // One shared state, and every call to the program behind this page.
-export const s = $state({ me: null, peers: [], st: null, jobs: [], offers: [], prints: [], log: 0, toasts: [], dlg: null, lost: false, lang: 'bn', theme: 'auto', route: ['home'], drop: null, over: 0, up: [] })
+export const s = $state({ me: null, peers: [], st: null, jobs: [], offers: [], prints: [], log: 0, toasts: [], dlg: null, lost: false, lang: 'bn', theme: 'auto', route: ['home'], drop: null, over: 0, up: [], live: { now: [], count: 0, old: [] } })
 
 export const t = (bn, en) => (s.lang === 'en' ? en : bn)
 export const n = (x) => Number(x).toLocaleString(s.lang === 'en' ? 'en-US' : 'bn-BD')
@@ -95,6 +95,9 @@ export function why(e) {
     refused: ['ওপাশ থেকে অনুমতি মেলেনি।', 'The other side did not allow it.'],
     started: ['প্রিন্ট শুরু হয়ে গেছে, আর বাতিল করা যাবে না।', 'Printing has started and can no longer be cancelled.'],
     cannot_delete: ['মোছা যায়নি। ফাইলটি হয়তো অন্য প্রোগ্রামে খোলা আছে।', 'It could not be deleted. Another program may have it open.'],
+    stopped: ['এই ডিভাইসের মালিক কপি থামিয়ে দিয়েছে।', 'The owner of this device stopped the copy.'],
+    no_open: ['এই ধরনের ফাইল কপি না করে খোলা যায় না। আগে কপি করুন।', 'This kind of file cannot be opened without copying it first.'],
+    no_program: ['ফাইলটি খোলার মতো কোনো প্রোগ্রাম এই ডিভাইসে নেই। কপি করে রাখতে পারেন।', 'No program on this device opens this file. You can still copy it.'],
     no_dialog: ['এখান থেকে ফাইল বাছাই করা যায় না।', 'Files cannot be chosen here.'],
   }[c]
   return m ? t(...m) : t('কাজটি হয়নি। আবার চেষ্টা করুন।', 'That did not work. Try again.') + (typeof i === 'string' ? ` (${i})` : '')
@@ -120,7 +123,7 @@ export const at = (id, rest) => `/x/p/${id}/${rest}`
 export const url = (id, it, dl) => at(id, `file?root=${q(it.root)}&path=${q(it.path)}&name=${q(it.name)}${dl ? '&dl=1' : ''}`)
 
 const get = { peers: async () => { s.peers = await api('/x/peers') }, st: async () => { const v = await api('/local/state'); s.st = v; s.lang = v.lang; s.theme = v.theme; if (v.dropped) s.drop = v.dropped; if (s.me) s.me.name = v.name },
-  jobs: async () => { s.jobs = await api('/local/jobs') }, offers: async () => { s.offers = await api('/local/offers') }, prints: async () => { s.prints = await api('/local/prints') } }
+  jobs: async () => { s.jobs = await api('/local/jobs') }, offers: async () => { s.offers = await api('/local/offers') }, prints: async () => { s.prints = await api('/local/prints') }, live: async () => { s.live = await api('/local/live') } }
 // Many events in a row lead to one reload, never to a pile of them.
 const run = {}
 export function load(k) {
@@ -133,7 +136,7 @@ export async function begin() {
   const me = await api('/x/me')
   s.lang = me.lang; s.theme = me.theme
   if (!me.owner) { s.lang = localStorage.lang || s.lang; s.theme = localStorage.theme || 'auto' }
-  await Promise.all(me.owner ? [get.peers(), get.st(), get.jobs(), get.offers(), get.prints()] : [get.peers()])
+  await Promise.all(me.owner ? [get.peers(), get.st(), get.jobs(), get.offers(), get.prints(), get.live()] : [get.peers()])
   s.me = me
   if (!me.owner) {
     setInterval(() => { if (!document.hidden) load('peers') }, 4000)
@@ -152,6 +155,7 @@ export async function begin() {
     else if (e.t === 'job') { const i = s.jobs.findIndex((j) => j.id === e.job.id); if (i >= 0) s.jobs[i] = e.job; else load('jobs') }
     else if (e.t === 'offers' || e.t === 'offer') load('offers')
     else if (e.t === 'prints') load('prints')
+    else if (e.t === 'live') s.live = e.live
     else if (e.t === 'log') s.log++
     else if (e.t === 'finished') toast(e.job.get ? t(`“${e.job.title}” কপি হয়েছে`, `“${e.job.title}” copied`) : t(`“${e.job.title}” পাঠানো হয়েছে`, `“${e.job.title}” sent`), e.job.get ? { act: t('দেখুন', 'Show'), run: () => tell(api('/local/open', { path: e.job.dest })) } : {})
     else if (e.t === 'failed') toast(`“${e.job.title}”: ${why(e.job.error)}`, { bad: true })
@@ -159,6 +163,7 @@ export async function begin() {
     else if (e.t === 'text') { load('offers'); toast(t(`${e.offer.name} একটি লেখা পাঠিয়েছে`, `${e.offer.name} sent a text`), { act: t('পড়ুন', 'Read'), run: () => go('moves') }) }
     else if (e.t === 'usb') toast(t(`নতুন ড্রাইভ: ${e.name}। অন্যদের সঙ্গে শেয়ার করবেন?`, `New drive: ${e.name}. Share it with others?`), { stay: 30000, act: t('শেয়ার করুন', 'Share'), run: () => tell(api('/local/usb', { serial: e.serial, on: true })) })
     else if (e.t === 'dropped') s.drop = e
+    else if (e.t === 'clash') load('jobs')
     else if (e.t === 'over') s.over = e.n
     else if (e.t === 'all') for (const k in get) load(k)
   }
@@ -175,6 +180,20 @@ export const sorted = () => [...s.peers.filter((p) => pinned(p.id)), ...s.peers.
 
 export async function set(v) { try { await api('/local/settings', v); await get.st(); return true } catch (e) { fail(e); return false } }
 export async function pick(kind) { try { return await api('/local/pick', { kind }) } catch (e) { fail(e); return [] } }
+
+// ---------- looking ----------
+// What a browser cannot play goes straight to the PC's own player.
+const ELSE = /\.(avi|wmv|flv|mpe?g|wma|amr|ts|vob)$/i
+/** True when it can be shown right here. Otherwise it opens in this device's own program, without being kept. */
+export function look(id, it) {
+  if (canShow(KIND(it.name)) && !(s.me.owner && ELSE.test(it.name))) return true
+  if (s.me.owner) outside(id, it)
+  else toast(t('এই ধরনের ফাইল ব্রাউজারে দেখা যায় না। ডাউনলোড করে খুলুন।', 'A browser cannot show this kind of file. Download it to open it.'))
+  return false
+}
+export async function outside(id, it) {
+  try { await api('/local/fetch', { peer: id, root: it.root, items: [it.path], names: [it.name], open: true }); toast(t(`“${it.name}” খোলা হচ্ছে…`, `Opening “${it.name}”…`), { brief: true, stay: it.size > 5e7 ? 9000 : 3500 }) } catch (e) { fail(e) }
+}
 
 // ---------- copying ----------
 const by = (items) => { const m = new Map(); for (const i of items) m.set(i.root, [...(m.get(i.root) || []), i]); return m }
@@ -196,8 +215,9 @@ export async function copy(id, items, dest = '') {
 }
 function save(u) { const a = document.createElement('a'); a.href = u; a.download = ''; document.body.append(a); a.click(); a.remove() }
 
-export async function send(id, paths, where = {}) {
-  try { await api('/local/send', { peer: id, items: paths, ...where }); toast(t('পাঠানো শুরু হয়েছে', 'Sending started'), { act: t('অগ্রগতি', 'Progress'), run: () => go('moves'), brief: true }) } catch (e) { fail(e) }
+/** To one device, or to several at once. */
+export async function send(ids, paths, where = {}) {
+  try { for (const id of [].concat(ids)) await api('/local/send', { peer: id, items: paths, ...where }); toast(t('পাঠানো শুরু হয়েছে', 'Sending started'), { act: t('অগ্রগতি', 'Progress'), run: () => go('moves'), brief: true }) } catch (e) { fail(e) }
 }
 
 /** From a phone browser: ask first, then upload, continuing where a lost connection left off. */
@@ -208,7 +228,13 @@ export async function upload(id, files, where = {}) {
   go('moves')
   const nap = (ms) => new Promise((r) => setTimeout(r, ms))
   try {
-    const o = await api(at(id, 'offer'), { files: files.map((f) => ({ name: f.name, size: f.size, mtime: Math.floor((f.lastModified || 0) / 1000) })), ...where })
+    const ask = (clash) => api(at(id, 'offer'), { files: files.map((f) => ({ name: f.name, size: f.size, mtime: Math.floor((f.lastModified || 0) / 1000) })), ...where, ...(where.root ? { ask: true, clash } : {}) })
+    let o = await ask('')
+    if (o.state === 'clash') {
+      const how = await new Promise((ok) => (s.dlg = { k: 'taken', names: o.names, count: o.count, where: p?.name, pick: ok }))
+      if (!how) { u.state = 'cancelled'; return }
+      o = await ask(how)
+    }
     let st
     do { st = await api(at(id, `offer/${o.id}`)); if (u.state === 'cancelled') return void api(at(id, `offer/${o.id}`), {}, 'DELETE').catch(() => {}) } while (st.state === 'waiting')
     if (st.state === 'declined') throw new Fault('declined')

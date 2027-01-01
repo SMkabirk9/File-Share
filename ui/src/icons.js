@@ -56,6 +56,12 @@ import People_ from '@fluentui/svg-icons/icons/people_20_regular.svg?raw'
 import User_ from '@fluentui/svg-icons/icons/person_20_regular.svg?raw'
 import Pin_ from '@fluentui/svg-icons/icons/pin_20_regular.svg?raw'
 import PinOn_ from '@fluentui/svg-icons/icons/pin_20_filled.svg?raw'
+import Pulse_ from '@fluentui/svg-icons/icons/pulse_20_regular.svg?raw'
+import Eye_ from '@fluentui/svg-icons/icons/eye_20_regular.svg?raw'
+import Clock_ from '@fluentui/svg-icons/icons/clock_20_regular.svg?raw'
+import Out_ from '@fluentui/svg-icons/icons/open_20_regular.svg?raw'
+import Stop_ from '@fluentui/svg-icons/icons/record_stop_20_regular.svg?raw'
+import Tell_ from '@fluentui/svg-icons/icons/arrow_circle_up_20_regular.svg?raw'
 
 const of = (svg) => (at, p) => Ic(at, { svg, get size() { return p.size }, get label() { return p['aria-label'] } })
 export const Plus = of(Plus_)
@@ -114,3 +120,9 @@ export const People = of(People_)
 export const User = of(User_)
 export const Pin = of(Pin_)
 export const PinOn = of(PinOn_)
+export const Pulse = of(Pulse_)
+export const Eye = of(Eye_)
+export const Clock = of(Clock_)
+export const Out = of(Out_)
+export const Stop = of(Stop_)
+export const Tell = of(Tell_)

@@ -1,6 +1,6 @@
 <script>
   import { onMount } from 'svelte'
-  import { Plus, ArrowDownUp, Settings, FolderOpen, Smartphone, Printer, X, House, PinOn, Share as Put, History as Past } from './icons.js'
+  import { Plus, ArrowDownUp, Settings, FolderOpen, Smartphone, Printer, X, House, PinOn, Share as Put, History as Past, Pulse } from './icons.js'
   import { s, t, n, api, begin, readRoute, go, dev, why, send, sorted, pinned } from './store.svelte.js'
   import Kind from './Kind.svelte'
   import Glyph from './Glyph.svelte'
@@ -8,6 +8,8 @@
   import Files from './Files.svelte'
   import Moves from './Moves.svelte'
   import Share from './Share.svelte'
+  import Live from './Live.svelte'
+  import Find from './Find.svelte'
   import History from './History.svelte'
   import Prefs from './Prefs.svelte'
   import Welcome from './Welcome.svelte'
@@ -36,6 +38,8 @@
   const others = $derived(sorted())
   const folders = $derived(s.st?.pins.filter((x) => x.root) || [])
   const moving = $derived(s.jobs.filter((j) => ['queued', 'running', 'waiting', 'asking'].includes(j.state)).length + s.up.filter((u) => ['asking', 'running'].includes(u.state)).length)
+  const taking = $derived(new Set(s.live.now.map((r) => r.from + r.who)).size)
+  const clashes = $derived(s.jobs.filter((j) => j.state === 'clash').length)
   const asks = $derived(s.offers.filter((o) => o.state === 'waiting'))
   const modes = $derived({ open: t('সবার জন্য খোলা', 'Open to everyone'), limited: t('বাছাই করা অংশ খোলা', 'Chosen parts open'), password: t('পাসওয়ার্ড লাগবে', 'Password needed'), unset: t('কিছু শেয়ার করা নেই', 'Nothing shared') })
   // Files copied in Windows and pasted here ask the same as files dropped here.
@@ -49,10 +53,10 @@
     const v = s.drop
     if (!v || !s.me || s.st?.mode === 'unset') return
     s.drop = null
-    if (v.items.length && page === 'd' && dev(s.route[1])) {
+    if (v.items.length && v.how !== 'send' && page === 'd' && dev(s.route[1])) {
       const p = dev(s.route[1])
       send(p.id, v.items, p.write && s.route[2] ? { root: s.route[2], path: s.route[3] || '' } : {})
-    } else s.dlg = { k: v.items.length && !s.me.phone ? 'share' : 'to', paths: v.items, text: v.text, dropped: true }
+    } else s.dlg = { k: v.items.length && !s.me.phone && v.how !== 'send' ? 'share' : 'to', paths: v.items, text: v.text, dropped: true }
   })
 </script>
 
@@ -87,7 +91,8 @@
           {/each}
         </div>
         <div class="end">
-          <button class="it" class:on={page === 'moves'} onclick={() => go('moves')}><ArrowDownUp size={20} /><span class="grow">{owner ? t('আদান-প্রদান', 'Transfers') : t('পাঠানো ফাইল', 'Sent files')}</span>{#if asks.length}<span class="pin ask">{n(asks.length)}</span>{:else if moving}<span class="pin">{n(moving)}</span>{/if}</button>
+          <button class="it" class:on={page === 'moves'} onclick={() => go('moves')}><ArrowDownUp size={20} /><span class="grow">{owner ? t('আদান-প্রদান', 'Transfers') : t('পাঠানো ফাইল', 'Sent files')}</span>{#if asks.length + clashes}<span class="pin ask">{n(asks.length + clashes)}</span>{:else if moving}<span class="pin">{n(moving)}</span>{/if}</button>
+          {#if owner}<button class="it" class:on={page === 'live'} onclick={() => go('live')}><Pulse size={20} /><span class="grow">{t('লাইভ', 'Live')}</span>{#if taking}<span class="pin" aria-label={t(`${n(taking)}টি ডিভাইস এখন ফাইল নিচ্ছে`, `${taking} devices are taking files`)}>{n(taking)}</span>{/if}</button>{/if}
           {#if owner}<button class="it" class:on={page === 'history'} onclick={() => go('history')}><Past size={20} /><span class="grow">{t('ইতিহাস', 'History')}</span></button>{/if}
           {#if owner && !s.me.phone}<button class="it" onclick={() => (s.dlg = { k: 'phone' })}><Smartphone size={20} /><span class="grow">{t('ফোন যুক্ত করুন', 'Connect a phone')}</span></button>{/if}
           <button class="it" class:on={page === 'prefs'} onclick={() => go('prefs')}><Settings size={20} /><span class="grow">{t('সেটিংস', 'Settings')}</span></button>
@@ -99,6 +104,8 @@
       <div class="view">
         {#if page === 'd'}<Files id={s.route[1]} root={s.route[2] || ''} path={s.route[3] || ''} {narrow} />
         {:else if page === 'moves'}<Moves />
+        {:else if page === 'find'}<Find text={s.route[1] || ''} />
+        {:else if page === 'live' && owner}<Live />
         {:else if page === 'history' && owner}<History />
         {:else if page === 'share' && owner}<Share {modes} />
         {:else if page === 'prefs'}<Prefs />
@@ -108,7 +115,7 @@
     {#if narrow && page !== 'd'}
       <nav class="tabs" aria-label={t('প্রধান মেনু', 'Main menu')}>
         <button class:on={page === 'home'} onclick={() => go('home')}><House size={22} />{t('ডিভাইস', 'Devices')}</button>
-        <button class:on={page === 'moves' || page === 'history'} onclick={() => go('moves')}><span class="rel"><ArrowDownUp size={22} />{#if asks.length || moving}<i class:ask={asks.length}></i>{/if}</span>{owner ? t('আদান-প্রদান', 'Transfers') : t('পাঠানো', 'Sent')}</button>
+        <button class:on={['moves', 'history', 'live'].includes(page)} onclick={() => go('moves')}><span class="rel"><ArrowDownUp size={22} />{#if asks.length || clashes || moving || taking}<i class:ask={asks.length || clashes}></i>{/if}</span>{owner ? t('আদান-প্রদান', 'Transfers') : t('পাঠানো', 'Sent')}</button>
         {#if owner}<button class:on={page === 'share'} onclick={() => go('share')}><FolderOpen size={22} />{t('আমার শেয়ার', 'My shares')}</button>{/if}
         <button class:on={page === 'prefs'} onclick={() => go('prefs')}><Settings size={22} />{t('সেটিংস', 'Settings')}</button>
       </nav>
@@ -157,6 +164,7 @@
   .toast.badt { background: #6d2722 }
   .act { color: #f0cf85; font-weight: 600; padding: 6px 8px; white-space: nowrap } .tx { padding: 8px; opacity: .8 }
   @keyframes up { from { transform: translateY(12px); opacity: 0 } }
+  :global(body:has(.files > .act, .barx)) .toasts { bottom: 76px }
   @media (max-width: 760px) { .toasts { right: 12px; bottom: calc(80px + env(safe-area-inset-bottom)) }
     /* A question opens from the bottom of a phone's screen; notes must not cover its words. */
     :global(body:has([role='dialog'])) .toasts { top: calc(12px + env(safe-area-inset-top)); bottom: auto } }

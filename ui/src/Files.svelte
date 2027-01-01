@@ -1,9 +1,10 @@
 <script>
-  import { ArrowLeft, Search, X, LayoutGrid, List, Download, Printer, Send, FolderPlus, Pencil, Trash2, ChevronRight, Lock, Copy, Check, RefreshCw, Upload, FolderInput, Pin, PinOn } from './icons.js'
+  import { ArrowLeft, Search, X, LayoutGrid, List, Download, Printer, Send, FolderPlus, Pencil, Trash2, ChevronRight, Lock, Copy, Check, RefreshCw, Upload, FolderInput, Pin, PinOn, Eye } from './icons.js'
   import { untrack } from 'svelte'
-  import { s, t, n, size, when, api, stream, at, q, go, dev, why, fail, toast, tell, copy, pick, send, upload, url, KIND, canShow, canPrint, pin, pinned } from './store.svelte.js'
+  import { s, t, n, size, when, api, stream, at, q, go, dev, why, fail, toast, tell, copy, pick, send, upload, url, KIND, canShow, canPrint, pin, pinned, look as see } from './store.svelte.js'
   import Glyph from './Glyph.svelte'
   import Kind from './Kind.svelte'
+  import Thumb from './Thumb.svelte'
   import Viewer from './Viewer.svelte'
   let { id, root, path, narrow } = $props()
 
@@ -60,8 +61,8 @@
 
   function enter(i) {
     if (i.dir) return go('d', id, i.root, i.path)
-    if (canShow(KIND(i.name))) show = i
-    else { sel = new Set([key(i)]); toast(t('এই ধরনের ফাইল এখানে দেখা যায় না। কপি করে খুলুন।', 'This kind of file cannot be shown here. Copy it to open it.')) }
+    if (see(id, i)) show = i
+    else sel = new Set([key(i)])
   }
   let anchor = -1, held = false
   function flip(i, at) { const v = new Set(sel), k = key(i); if (!can(i)) return; v.has(k) ? v.delete(k) : v.add(k); sel = v; anchor = cur = at }
@@ -187,7 +188,7 @@
           <div class={grid ? 'g' : 'r'} class:on class:cur={k === cur} style:height="{rh}px" role="option" aria-selected={on} tabindex="-1"
             onclick={(e) => click(e, i, k)} ondblclick={() => !narrow && enter(i)} onkeydown={() => {}} ontouchstart={() => hold(i, k)} ontouchend={drop} ontouchmove={drop} oncontextmenu={(e) => { if (narrow) e.preventDefault() }}>
             {#if can(i)}<button class="ck" class:on aria-label={t(`${i.name} বাছাই করুন`, `Select ${i.name}`)} aria-pressed={on} onclick={(e) => { e.stopPropagation(); flip(i, k) }} ondblclick={(e) => e.stopPropagation()}>{#if on}<Check size={14} />{/if}</button>{:else}<span class="ck no"></span>{/if}
-            {#if grid && KIND(i.name) === 'image' && !i.dir && i.size < 25e6}<img class="th" loading="lazy" decoding="async" alt="" src={url(id, i)} />{:else}<span class="ic"><Kind it={i} w={grid ? 52 : 25} /></span>{/if}
+            {#if grid && !i.dir && ['image', 'video'].includes(KIND(i.name))}<Thumb {id} it={i} />{:else}<span class="ic"><Kind it={i} w={grid ? 52 : 25} /></span>{/if}
             <span class="nm"><span class="cut2">{i.name}</span>
               {#if i.where}<span class="small dim cut">{i.where}</span>
               {:else if i.kind === 'drive' || i.kind === 'usb'}<span class="use"><span class="bar"><i style:width="{100 - (i.free / i.size) * 100}%"></i></span><span class="small dim">{t(`${size(i.free)} খালি, মোট ${size(i.size)}`, `${size(i.free)} free of ${size(i.size)}`)}</span></span>
@@ -214,6 +215,7 @@
         {#if picked.length === 1}<button class="ico" title={t('নাম বদলান', 'Rename')} aria-label={t('নাম বদলান', 'Rename')} onclick={() => (s.dlg = { k: 'rename', id, it: picked[0], then: open })}><Pencil size={19} /></button>{/if}
         <button class="ico" title={t('মুছুন', 'Delete')} aria-label={t('মুছুন', 'Delete')} onclick={() => (s.dlg = { k: 'delete', id, items: picked, then: open })}><Trash2 size={19} /></button>
       {/if}
+      {#if picked.length === 1 && !picked[0].dir && (owner ? KIND(picked[0].name) !== 'app' : canShow(KIND(picked[0].name)))}<button class={narrow ? 'ico' : 'btn'} title={t('কপি না করেই খুলুন', 'Open without copying')} aria-label={t('খুলে দেখুন', 'Open')} onclick={() => enter(picked[0])}><Eye size={18} />{#if !narrow}{t('খুলে দেখুন', 'Open')}{/if}</button>{/if}
       {#if picked.length === 1 && !picked[0].dir && canPrint(picked[0].name)}<button class={narrow ? 'ico' : 'btn'} aria-label={t('প্রিন্ট করুন', 'Print')} onclick={() => (s.dlg = { k: 'print', src: { peer: id, root: picked[0].root, path: picked[0].path, name: picked[0].name } })}><Printer size={18} />{#if !narrow}{t('প্রিন্ট করুন', 'Print')}{/if}</button>{/if}
       {#if owner && !s.me.phone}<button class={narrow ? 'ico' : 'btn'} title={t('কপি করে যেকোনো ফোল্ডারে পেস্ট করুন (Ctrl+C)', 'Copy, then paste in any folder (Ctrl+C)')} aria-label={t('কপি', 'Copy')} onclick={clip}><Copy size={18} />{#if !narrow}{t('কপি', 'Copy')}{/if}</button>
         <button class={narrow ? 'ico' : 'btn'} title={t('কোথায় কপি হবে বেছে নিন', 'Choose where to copy')} aria-label={t('জায়গা বেছে কপি', 'Copy to…')} onclick={copyTo}><FolderInput size={18} />{#if !narrow}{t('জায়গা বেছে কপি', 'Copy to…')}{/if}</button>{/if}
@@ -242,7 +244,7 @@
   .grid .win { display: grid; grid-template-columns: repeat(var(--c), minmax(0, 1fr)); padding: 0 12px }
   .g { position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; padding: 8px; border-radius: 12px; text-align: center; user-select: none; -webkit-user-select: none } .g:hover { background: var(--sink) }
   .g .ck { position: absolute; top: 10px; left: 10px; opacity: 0 } .g:hover .ck, .g .ck.on, .g .ck:focus-visible { opacity: 1 }
-  .th { width: 100%; height: 90px; object-fit: cover; border-radius: 8px; background: var(--sink) } .g .ic { height: 90px; display: grid; place-items: center }
+  .g .ic { height: 90px; display: grid; place-items: center }
   .g .nm { width: 100% } .g .cut2 { display: -webkit-box; -webkit-line-clamp: 2; line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; font-size: 13px; line-height: 1.3; overflow-wrap: anywhere }
   .state { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; padding: 30px 24px; text-align: center; } .state .field { max-width: 300px; text-align: center; font-size: 18px } .state p { max-width: 440px } .state.in { position: absolute; inset: 0; pointer-events: none }
   .act { display: flex; align-items: center; gap: 8px; padding: 10px 20px; border-top: 1px solid var(--line); background: var(--panel);  }

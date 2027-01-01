@@ -49,7 +49,7 @@ try {
   await p.getByRole('option', { name: /Windows/ }).waitFor(); await shot('06-roots')
   await p.getByRole('option').first().dblclick(); await p.getByText('Pictures').dblclick()
   await p.getByText('ছবি ১.jpg').waitFor(); await shot('07-list')
-  await b('ছবিসহ').click(); await p.waitForFunction(() => [...document.querySelectorAll('.th')].length === 2 && [...document.querySelectorAll('.th')].every((i) => i.naturalWidth)); await shot('08-grid')
+  await b('ছবিসহ').click(); await p.waitForFunction(() => [...document.querySelectorAll('.t img')].length === 2 && [...document.querySelectorAll('.t img')].every((i) => i.naturalWidth)); await shot('08-grid')
   await p.getByText('ছবি ১.jpg').dblclick(); await p.waitForFunction(() => document.querySelector('.stage img')?.naturalWidth === 1200); await shot('09-photo')
   await p.keyboard.press('ArrowRight'); await p.getByText('ছবি ২.jpg').first().waitFor(); await p.keyboard.press('ArrowRight')
   await p.waitForFunction(() => document.querySelector('video')?.videoWidth === 640); await p.keyboard.press('Escape')
@@ -88,9 +88,9 @@ try {
   await p.getByRole('dialog').getByText('১টি ফাইল').waitFor(); await shot('17-asked'); await p.getByRole('dialog').getByRole('button', { name: 'গ্রহণ করুন' }).click()
   await p.goto(p.url().split('#')[0] + '#/moves'); await shot('18-moves')
   await p.goto(p.url().split('#')[0] + '#/share'); await p.getByText('অন্যরা কী করতে পারবে').waitFor(); await shot('19-share')
-  await p.goto(p.url().split('#')[0] + '#/prefs'); await p.getByText('কে কী করেছে').waitFor(); await shot('20-settings')
+  await p.goto(p.url().split('#')[0] + '#/prefs'); await p.getByText('ডিভাইসের অনুমতি').waitFor(); await shot('20-settings')
   await p.getByLabel('রং').selectOption('dark'); await p.goto(p.url().split('#')[0] + '#/d/' + B.id); await p.getByRole('option').first().waitFor(); await shot('21-dark')
-  await p.goto(p.url().split('#')[0] + '#/prefs'); await p.getByLabel('ভাষা').selectOption('en'); await p.getByText('Activity').waitFor(); await p.goto(p.url().split('#')[0] + '#/home'); await shot('22-english-dark')
+  await p.goto(p.url().split('#')[0] + '#/prefs'); await p.getByLabel('ভাষা').selectOption('en'); await p.getByText('Device permissions').waitFor(); await p.goto(p.url().split('#')[0] + '#/home'); await shot('22-english-dark')
   await p.goto(p.url().split('#')[0] + '#/prefs'); await p.getByLabel('Language').selectOption('bn')
 
   // A phone's browser
