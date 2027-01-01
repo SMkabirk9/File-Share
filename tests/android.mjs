@@ -55,7 +55,7 @@ try {
   // Another app's print menu reaches the PC's printer.
   rmSync('/tmp/fz-paper.pdf', { force: true }); console.log(sh('am start -W -n com.filezy.app/.PrintTest 2>&1')); await nap(5000); cap('10b-print')
   await tap(/Select a printer|Save as PDF/); await nap(4000); cap('10c-printers'); await tap(/All printers/, 3000).catch(() => {}); await nap(4000); cap('10d-all'); await tap(/Office-Laser/); await nap(3000); cap('10e-chosen')
-  await dv.tap({ res: 'com.android.printspooler:id/print_button' }); await until(() => existsSync('/tmp/fz-paper.pdf') && read('/tmp/fz-paper.txt', 'utf8').includes('Chalan 42'), 'the paper'); cap('10f-printed'); console.log('print menu OK', read('/tmp/fz-paper.txt', 'utf8')); sh('am start -W -n com.filezy.app/.MainActivity'); await nap(1500)
+  await dv.tap({ res: 'com.android.printspooler:id/print_button' }); await tap(/^OK$/, 5000).catch(() => {}); await until(() => existsSync('/tmp/fz-paper.pdf') && read('/tmp/fz-paper.txt', 'utf8').includes('Chalan 42'), 'the paper'); cap('10f-printed'); console.log('print menu OK', read('/tmp/fz-paper.txt', 'utf8')); sh('am start -W -n com.filezy.app/.MainActivity'); await nap(1500)
   // With the app in the background others still reach it.
   sh('input keyevent HOME'); await nap(20000); assert.equal((await PC.call(`/x/p/${phone}/roots`)).length, 2)
   await PC.call('/local/send', { peer: phone, items: [join(PC.home, 'ভাগ/নোট.txt')] }); await until(() => sh('dumpsys notification --noredact').includes('ফাইল পাঠাতে চায়') || sh('dumpsys notification --noredact').includes('wants to send'), 'the notification'); sh('cmd statusbar expand-notifications'); await nap(1500); cap('11-background'); sh('cmd statusbar collapse'); console.log('background OK')
