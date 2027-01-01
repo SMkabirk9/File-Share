@@ -52,7 +52,10 @@ $c = (Get-Counter '\Process(Filezy)\% Processor Time' -SampleInterval 5).Counter
 Run $setup 'Installing again'
 if (-not (Test-Path $exe)) { throw 'upgrade failed' }
 Get-Process Filezy -ErrorAction SilentlyContinue | Stop-Process -Force
-Run "$env:ProgramFiles\Filezy\uninstall.exe" 'Removing'; Start-Sleep 8
+Run "$env:ProgramFiles\Filezy\uninstall.exe" 'Removing'
+# The remover hands over to a copy of itself and returns at once, so wait for that copy to finish.
+foreach ($i in 1..60) { Start-Sleep 1; if (-not (Test-Path $exe) -and -not (Auto)) { "Removed after $i s"; break } }
+Start-Sleep 2
 if (Test-Path $exe) { throw 'not removed' }
 if (Auto) { throw 'the start-up entry stayed' }
 if (Get-Printer -Name Filezy -ErrorAction SilentlyContinue) { throw 'the printer stayed' }

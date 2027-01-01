@@ -160,13 +160,13 @@
   .tabs .on { color: var(--accent); font-weight: 600 }
   .rel { position: relative } .rel i { position: absolute; top: -3px; right: -6px; width: 10px; height: 10px; border-radius: 50%; background: var(--accent) }
   .over { position: fixed; inset: 0; z-index: 70; padding: 18px; background: rgba(0, 0, 0, .35); pointer-events: none } .over div { height: 100%; border: 2px dashed var(--accent); border-radius: 16px; background: var(--solid); opacity: .94; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; font-size: 18px; color: var(--accent); text-align: center }
-  .toasts { position: fixed; z-index: 60; right: 20px; bottom: 20px; display: flex; flex-direction: column; gap: 8px; width: min(400px, calc(100vw - 24px)) }
-  .toast { display: flex; align-items: center; gap: 12px; padding: 11px 8px 11px 16px; border-radius: 10px; background: var(--toast); border: 1px solid rgba(255, 255, 255, .1); color: #f4f6f5; backdrop-filter: var(--blur); box-shadow: var(--shade); animation: up .18s; overflow-wrap: anywhere }
+  .toasts { position: fixed; pointer-events: none; z-index: 60; right: 20px; bottom: 20px; display: flex; flex-direction: column; gap: 8px; width: min(400px, calc(100vw - 24px)) }
+  .toast { pointer-events: auto; display: flex; align-items: center; gap: 12px; padding: 11px 8px 11px 16px; border-radius: 10px; background: var(--toast); border: 1px solid rgba(255, 255, 255, .1); color: #f4f6f5; backdrop-filter: var(--blur); box-shadow: var(--shade); animation: up .18s; overflow-wrap: anywhere }
   .toast.badt { background: #6d2722 }
   .act { color: #f0cf85; font-weight: 600; padding: 6px 8px; white-space: nowrap } .tx { padding: 8px; opacity: .8 }
   @keyframes up { from { transform: translateY(12px); opacity: 0 } }
   :global(body:has(.files > .act, .barx)) .toasts { bottom: 76px }
-  @media (max-width: 760px) { .toasts { right: 12px; bottom: calc(80px + env(safe-area-inset-bottom)) }
-    /* A question opens from the bottom of a phone's screen; notes must not cover its words. */
-    :global(body:has([role='dialog'])) .toasts { top: calc(12px + env(safe-area-inset-top)); bottom: auto } }
+  @media (max-width: 760px) { .toasts { right: 12px; bottom: calc(80px + env(safe-area-inset-bottom)) } }
+  /* Notes must not cover the words or the buttons of a question. */
+  :global(html body:has([role='dialog']):has([role='dialog'])) .toasts { top: calc(12px + env(safe-area-inset-top)); bottom: auto }
 </style>

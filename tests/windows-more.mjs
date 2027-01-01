@@ -59,7 +59,7 @@ try {
   const paper = 'C:\\fz\\out.pdf'; const before = existsSync(paper) ? statSync(paper).mtimeMs : 0
   ps("Add-Type -AssemblyName System.Drawing; $d = New-Object Drawing.Printing.PrintDocument; $d.DocumentName = 'Chalan 42'; $d.PrinterSettings.PrinterName = 'Filezy'; $d.PrintController = New-Object Drawing.Printing.StandardPrintController; $d.add_PrintPage({ param($s, $e) $e.Graphics.DrawString('From another program', (New-Object Drawing.Font 'Arial', 30), [Drawing.Brushes]::Black, 80, 80) }); $d.Print()")
   await dlg.getByText('Chalan 42').waitFor({ timeout: 40000 }); await dlg.locator('option', { hasText: 'Filezy Test' }).waitFor({ state: 'attached' }); await shot('more-4-print'); await dlg.getByRole('button', { name: 'প্রিন্ট করুন' }).click(); await dlg.getByText('প্রিন্ট পাঠানো হয়েছে').waitFor({ timeout: 40000 })
-  await until(() => existsSync(paper) && statSync(paper).mtimeMs > before && statSync(paper).size > 500, 'the paper'); console.log('PRINT FROM ANY PROGRAM OK'); await p.keyboard.press('Escape')
+  await until(() => existsSync(paper) && statSync(paper).mtimeMs > before && statSync(paper).size > 500, 'the paper'); console.log('PRINT FROM ANY PROGRAM OK'); await p.getByText('পাঠানো হয়েছে।').waitFor(); await p.getByRole('dialog').getByRole('button', { name: 'বন্ধ করুন' }).last().click()
   await to('prefs'); await p.getByText('যেকোনো প্রোগ্রাম থেকে প্রিন্ট').waitFor(); await p.getByText('চালু আছে', { exact: true }).waitFor()
 
   // The dark grey glass over the coloured desktop; the picture of the whole screen is taken after this.

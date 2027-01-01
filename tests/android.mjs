@@ -6,6 +6,7 @@ import { join } from 'node:path'
 import assert from 'node:assert/strict'
 const out = process.env.SHOTS || 'shots'; mkdirSync(out, { recursive: true })
 const adb = (...a) => execFileSync('adb', a, { maxBuffer: 1e8, timeout: 90000 }), sh = (c) => adb('shell', c).toString().trim(), nap = (t) => new Promise((r) => setTimeout(r, t))
+const log = () => adb('logcat', '-d').toString().split('\n').filter((l) => /filezy|print|AndroidRuntime|ActivityTaskManager/i.test(l)).slice(-1500).join('\n')
 const cap = (n) => writeFileSync(`${out}/${n}.png`, adb('exec-out', 'screencap', '-p'))
 const until = async (f, w, n = 100) => { for (let i = 0; i < n; i++) { if (await f()) return; await nap(300) } throw new Error('waited in vain: ' + w) }
 // Tap something outside the app's page, found by its words.
@@ -16,7 +17,7 @@ let dv
 const bin = files('/tmp/fz-bin-' + process.pid, { lpstat: '#!/bin/sh\necho Office-Laser\n', lp: '#!/bin/sh\nfor f; do :; done\ncp "$f" /tmp/fz-paper.pdf\necho "$@" > /tmp/fz-paper.txt\n' }); for (const f of ['lpstat', 'lp']) chmodSync(join(bin, f), 0o755)
 const PC = await device('অফিস পিসি', { env: { PATH: bin + ':' + process.env.PATH } })
 let bad = 0
-setTimeout(() => { console.error('took too long'); try { cap('fail'); writeFileSync(`${out}/log.txt`, sh("logcat -d | grep -iE 'filezy|print|AndroidRuntime|DEBUG|ActivityTaskManager|am_crash' | tail -n 1500")) } catch {} process.exit(1) }, 600000).unref()
+setTimeout(() => { console.error('took too long'); try { cap('fail'); writeFileSync(`${out}/log.txt`, log()) } catch {} process.exit(1) }, 600000).unref()
 try {
   files(PC.home, { 'ভাগ/ছবি.jpg': Buffer.alloc(30e6, 'photo'), 'ভাগ/নোট.txt': 'হ্যালো' }); await PC.call('/local/settings', { mode: 'limited', printers: ['Office-Laser'] }); await PC.call('/local/share', { items: [join(PC.home, 'ভাগ')] })
   adb('install', '-r', 'android/app/build/outputs/apk/debug/app-debug.apk'); sh('pm grant com.filezy.app android.permission.POST_NOTIFICATIONS')
@@ -64,5 +65,5 @@ try {
   sh('pm uninstall com.filezy.app'); adb('install', 'android/app/build/outputs/apk/release/app-release.apk'); sh('am start -W -n com.filezy.app/.MainActivity')
   await until(async () => { try { return (await (await fetch('http://127.0.0.1:48801/x/me')).json()).phone } catch { return false } }, 'the release build'); await nap(3000); cap('12-release')
   console.log('ANDROID OK')
-} catch (e) { bad = 1; console.error(e); try { cap('fail'); writeFileSync(`${out}/log.txt`, sh("logcat -d | grep -iE 'filezy|print|AndroidRuntime|DEBUG|ActivityTaskManager|am_crash' | tail -n 1500")) } catch {} }
+} catch (e) { bad = 1; console.error(e); try { cap('fail'); writeFileSync(`${out}/log.txt`, log()) } catch {} }
 PC.stop(); process.exit(bad)

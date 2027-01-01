@@ -30,35 +30,40 @@ class Printing : PrintService() {
             on = true
             Thread {
                 // Devices that were just switched on come in while the list is open.
-                while (on) { val v = try { look() } catch (e: Exception) { emptyList() }; main.post { if (on && v.isNotEmpty()) addPrinters(v) }; Thread.sleep(2500) }
+                while (on) { val v = try { look() } catch (e: Exception) { emptyList() }; main.post { if (on && v.isNotEmpty()) addPrinters(v.map(::info)) }; Thread.sleep(2500) }
             }.start()
         }
         override fun onStopPrinterDiscovery() { on = false }
         override fun onValidatePrinters(v: MutableList<PrinterId>) {}
-        override fun onStartPrinterStateTracking(id: PrinterId) { Thread { val v = try { look().filter { it.id == id } } catch (e: Exception) { emptyList() }; main.post { if (v.isNotEmpty()) addPrinters(v) } }.start() }
+        override fun onStartPrinterStateTracking(id: PrinterId) { Thread { val v = try { look().filter { it.key == id.localId } } catch (e: Exception) { emptyList() }; main.post { if (v.isNotEmpty()) addPrinters(v.map(::info)) } }.start() }
         override fun onStopPrinterStateTracking(id: PrinterId) {}
         override fun onDestroy() { on = false }
     }
 
-    private fun look(): List<PrinterInfo> {
-        val out = ArrayList<PrinterInfo>()
+    private class Found(val key: String, val name: String, val on: String, val color: Boolean, val duplex: Boolean, val offline: Boolean)
+
+    /** Asks the PCs, so never on the main thread. */
+    private fun look(): List<Found> {
+        val out = ArrayList<Found>()
         val peers = JSONArray(call("GET", "/x/peers"))
         for (i in 0 until peers.length()) {
             val p = peers.getJSONObject(i)
             if (!p.optBoolean("printers") && p.optInt("printers") == 0) continue
             val l = try { JSONArray(call("GET", "/x/p/${p.getString("id")}/printers")) } catch (e: Exception) { continue }
-            for (k in 0 until l.length()) {
-                val x = l.getJSONObject(k)
-                val id = generatePrinterId(p.getString("id") + "|" + x.getString("name"))
-                val c = PrinterCapabilitiesInfo.Builder(id)
-                for (s in sizes.values) c.addMediaSize(s, s == MediaSize.ISO_A4)
-                c.addResolution(Resolution("r", "300 dpi", 300, 300), true).setMinMargins(Margins.NO_MARGINS)
-                if (x.optBoolean("color")) c.setColorModes(PrintAttributes.COLOR_MODE_COLOR or PrintAttributes.COLOR_MODE_MONOCHROME, PrintAttributes.COLOR_MODE_COLOR) else c.setColorModes(PrintAttributes.COLOR_MODE_MONOCHROME, PrintAttributes.COLOR_MODE_MONOCHROME)
-                if (x.optBoolean("duplex")) c.setDuplexModes(PrintAttributes.DUPLEX_MODE_NONE or PrintAttributes.DUPLEX_MODE_LONG_EDGE or PrintAttributes.DUPLEX_MODE_SHORT_EDGE, PrintAttributes.DUPLEX_MODE_NONE)
-                out.add(PrinterInfo.Builder(id, x.getString("name"), if (x.optBoolean("offline")) PrinterInfo.STATUS_UNAVAILABLE else PrinterInfo.STATUS_IDLE).setDescription(p.getString("name")).setCapabilities(c.build()).build())
-            }
+            for (k in 0 until l.length()) { val x = l.getJSONObject(k); out.add(Found(p.getString("id") + "|" + x.getString("name"), x.getString("name"), p.getString("name"), x.optBoolean("color"), x.optBoolean("duplex"), x.optBoolean("offline"))) }
         }
         return out
+    }
+
+    /** Android hands out printer ids on the main thread only and ends the app otherwise. */
+    private fun info(x: Found): PrinterInfo {
+        val id = generatePrinterId(x.key)
+        val c = PrinterCapabilitiesInfo.Builder(id)
+        for (s in sizes.values) c.addMediaSize(s, s == MediaSize.ISO_A4)
+        c.addResolution(Resolution("r", "300 dpi", 300, 300), true).setMinMargins(Margins.NO_MARGINS)
+        if (x.color) c.setColorModes(PrintAttributes.COLOR_MODE_COLOR or PrintAttributes.COLOR_MODE_MONOCHROME, PrintAttributes.COLOR_MODE_COLOR) else c.setColorModes(PrintAttributes.COLOR_MODE_MONOCHROME, PrintAttributes.COLOR_MODE_MONOCHROME)
+        if (x.duplex) c.setDuplexModes(PrintAttributes.DUPLEX_MODE_NONE or PrintAttributes.DUPLEX_MODE_LONG_EDGE or PrintAttributes.DUPLEX_MODE_SHORT_EDGE, PrintAttributes.DUPLEX_MODE_NONE)
+        return PrinterInfo.Builder(id, x.name, if (x.offline) PrinterInfo.STATUS_UNAVAILABLE else PrinterInfo.STATUS_IDLE).setDescription(x.on).setCapabilities(c.build()).build()
     }
 
     override fun onPrintJobQueued(j: PrintJob) {
