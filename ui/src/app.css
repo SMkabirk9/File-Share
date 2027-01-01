@@ -1,0 +1,104 @@
+/* Three looks. Light and dark are green: the accent is the program itself, amber asks for a decision, red is trouble.
+   Glass is dark grey: every layer is a little see-through, so what is behind it shows softly. */
+:root {
+  --accent: #0b5c4b; --accent-2: #0e7560; --tint: #e0efea; --on-accent: #fff;
+  --amber: #f3b63a; --amber-soft: #fdf1d3; --amber-ink: #6b4a00;
+  --red: #b3261e; --red-soft: #fbe6e4;
+  --bg: #eef2f1; --panel: #fff; --sink: #f5f8f7; --line: #d7dfdc; --ink: #14211e; --ink-2: #51625d; --ink-3: #6f807b;
+  --solid: var(--panel); --edge: var(--ink-3); --bar: var(--line); --hi: none; --blur: none; --tabs: var(--panel); --files: var(--panel); --toast: #14312a;
+  --side: #0d3a31; --side-ink: #dcebe6; --side-strong: #fff; --side-dim: #a9cbc1; --side-hover: rgba(255, 255, 255, .07); --side-on: rgba(255, 255, 255, .14); --side-line: rgba(255, 255, 255, .14); --side-pin: #8fd8c2; --side-pin-ink: #06241d;
+  --metal: #23423a; --glass: #46685e; --lit: #8fd8c2; --folder: #d99a1c; --folder-in: #f3b63a;
+  --shade: 0 12px 40px rgba(8, 40, 33, .22);
+  font: 400 14.5px/1.55 'Inter Variable', 'Noto Sans Bengali Variable', 'Nirmala UI', system-ui, sans-serif;
+  color: var(--ink); background: var(--bg); color-scheme: light;
+  -webkit-text-size-adjust: 100%;
+}
+:root[data-dark] {
+  --accent: #58c7a9; --accent-2: #7ad6bd; --tint: #173a33; --on-accent: #06251e;
+  --amber: #f3b63a; --amber-soft: #3b2f12; --amber-ink: #ffd987;
+  --red: #ff9a91; --red-soft: #452522;
+  --bg: #0f1816; --panel: #17231f; --sink: #1c2a26; --line: #2d3e39; --ink: #e8f0ed; --ink-2: #abbdb7; --ink-3: #8b9e98;
+  --shade: 0 12px 40px rgba(0, 0, 0, .55); color-scheme: dark;
+}
+:root[data-glass] {
+  --accent: #e9eaed; --accent-2: #fff; --tint: rgba(255, 255, 255, .13); --on-accent: #1c1d20;
+  --amber: #e3b341; --amber-soft: rgba(227, 179, 65, .14); --amber-ink: #f2d48f;
+  --red: #ffa39b; --red-soft: rgba(255, 110, 100, .16);
+  --bg: #26272b; --panel: linear-gradient(150deg, rgba(255, 255, 255, .115), rgba(255, 255, 255, .05)); --solid: rgba(52, 54, 60, .72); --sink: rgba(255, 255, 255, .07); --line: rgba(255, 255, 255, .13); --edge: rgba(255, 255, 255, .36); --bar: rgba(255, 255, 255, .14);
+  --ink: #f5f5f7; --ink-2: #c3c5cb; --ink-3: #a3a6ae; --hi: inset 0 1px 0 rgba(255, 255, 255, .12); --blur: blur(28px) saturate(1.3);
+  --tabs: rgba(20, 21, 24, .5); --files: none; --toast: rgba(62, 64, 71, .78);
+  --side: rgba(12, 13, 15, .3); --side-ink: #c9cbd1; --side-strong: #fff; --side-dim: #a3a6ae; --side-hover: rgba(255, 255, 255, .07); --side-on: rgba(255, 255, 255, .13); --side-line: rgba(255, 255, 255, .1); --side-pin: #e9eaed; --side-pin-ink: #1c1d20;
+  --metal: rgba(255, 255, 255, .34); --glass: rgba(255, 255, 255, .1); --lit: #d5d8de; --folder: #ccd0d7; --folder-in: #ccd0d7;
+  --shade: 0 20px 60px rgba(0, 0, 0, .5); color-scheme: dark;
+}
+/* Something soft for the glass to lie on: plain light and shadow, drawn once. */
+:root[data-glass] body { background: radial-gradient(60% 70% at 88% -8%, #6f747e, transparent), radial-gradient(55% 60% at 40% 108%, #5a5e67, transparent), radial-gradient(40% 50% at -6% 30%, #4b4f58, transparent), linear-gradient(160deg, #2c2e33, #1d1e21) fixed }
+/* On Windows 11 the desktop itself lies behind the window. The same light and shadow stays, thinner, so it looks right where Windows shows no blur too. */
+:root[data-glass][data-clear] { --bg: rgba(20, 21, 25, .2) }
+:root[data-glass][data-clear] body { background: radial-gradient(60% 70% at 88% -8%, rgba(125, 131, 143, .5), transparent), radial-gradient(55% 60% at 40% 108%, rgba(104, 109, 120, .45), transparent), radial-gradient(40% 50% at -6% 30%, rgba(85, 90, 101, .35), transparent), linear-gradient(160deg, rgba(28, 30, 35, .5), rgba(14, 15, 17, .68)) fixed }
+* { box-sizing: border-box; -webkit-tap-highlight-color: transparent }
+html, body, #app { height: 100%; margin: 0 }
+body { overflow: hidden }
+button, input, select, textarea { font: inherit; color: inherit }
+button { cursor: pointer; border: 0; background: none; padding: 0; text-align: inherit }
+button:disabled { cursor: default; opacity: .5 }
+h1, h2, h3, p { margin: 0 }
+h1 { font-size: 23px; line-height: 1.35; font-weight: 600; letter-spacing: -.01em }
+h2 { font-size: 18px; line-height: 1.35; font-weight: 600 }
+h3 { font-size: 15px; font-weight: 600 }
+a { color: var(--accent) }
+:focus-visible { outline: 2px solid var(--accent-2); outline-offset: 2px; border-radius: 6px }
+svg { flex: none; display: block }
+.dim { color: var(--ink-2) } .small { font-size: 13px } .bad { color: var(--red) }
+.cut { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0 }
+.row { display: flex; align-items: center; gap: 12px; min-width: 0 } .grow { flex: 1; min-width: 0 } .wrap { flex-wrap: wrap }
+.col { display: flex; flex-direction: column; gap: 12px; min-width: 0 }
+
+.btn { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 40px; padding: 7px 16px; border-radius: 8px; font-weight: 550; border: 1px solid var(--line); background: var(--panel); white-space: nowrap; text-decoration: none; color: var(--ink) }
+.btn:hover:not(:disabled) { border-color: var(--edge) }
+.btn:active:not(:disabled) { background: var(--sink) }
+.btn.main { background: var(--accent); border-color: var(--accent); color: var(--on-accent) }
+.btn.main:hover:not(:disabled) { background: var(--accent-2) }
+.btn.danger { color: var(--red) }
+.btn.danger.main { background: var(--red); border-color: var(--red); color: #fff }
+:root[data-dark] .btn.danger.main { color: #2b0906 }
+.ico { width: 40px; height: 40px; display: inline-grid; place-items: center; border-radius: 9px; color: var(--ink-2) }
+.ico:hover:not(:disabled), .ico.on { background: var(--tint); color: var(--ink) }
+
+.field { width: 100%; min-height: 42px; padding: 8px 12px; border-radius: 9px; border: 1px solid var(--edge); background: var(--sink) }
+select option { background: Canvas }
+textarea.field { resize: vertical; min-height: 120px }
+label.q { display: flex; flex-direction: column; gap: 5px; font-weight: 600 }
+label.q > :not(span) { font-weight: 400 }
+
+.set { background: var(--panel); box-shadow: var(--hi); border: 1px solid var(--line); border-radius: 12px }
+.set > * { padding: 14px 18px } .set > * + * { border-top: 1px solid var(--line) }
+.page { height: 100%; overflow: auto; padding: 28px 32px 60px }
+.page > .in { max-width: 820px; display: flex; flex-direction: column; gap: 26px }
+.sect { display: flex; flex-direction: column; gap: 10px }
+
+.sw { position: relative; width: 44px; height: 26px; flex: none; border-radius: 13px; background: none; box-shadow: inset 0 0 0 1.5px var(--ink-3); transition: background .12s }
+.sw::after { content: ''; position: absolute; top: 5px; left: 5px; width: 14px; height: 14px; border-radius: 50%; background: var(--ink-2); transition: transform .15s }
+.sw[aria-checked='true'] { background: var(--accent); box-shadow: none } .sw[aria-checked='true']::after { transform: translateX(20px); background: var(--on-accent) }
+
+/* One look for every tick box and search field. */
+.ck { width: 20px; height: 20px; flex: none; border-radius: 6px; border: 1.5px solid var(--edge); display: grid; place-items: center; color: transparent } .ck.on { background: var(--accent); border-color: var(--accent); color: var(--on-accent) } .ck.no { visibility: hidden }
+.find { display: flex; align-items: center; gap: 9px; background: var(--sink); border: 1px solid var(--line); border-radius: 10px; padding: 0 6px 0 12px; height: 42px; color: var(--ink-2) }
+.find:focus-within { border-color: var(--accent) } .find input { flex: 1; min-width: 0; border: 0; background: none; outline: none; color: var(--ink) } .find input::-webkit-search-cancel-button { display: none } .find input::placeholder { color: var(--ink-3) }
+
+.bar { height: 5px; border-radius: 3px; background: var(--bar); overflow: hidden }
+.bar > i { display: block; height: 100%; background: var(--accent); border-radius: 3px; transition: width .4s linear }
+.bar.wait > i { background: var(--amber) }
+
+.veil { position: fixed; inset: 0; z-index: 50; background: rgba(10, 11, 13, .55); display: grid; place-items: center; padding: 16px; animation: in .12s }
+.box { width: 100%; max-width: 460px; max-height: 100%; overflow: auto; background: var(--solid); backdrop-filter: var(--blur); border: 1px solid var(--line); border-radius: 14px; box-shadow: var(--shade); padding: 24px; display: flex; flex-direction: column; gap: 18px }
+.box .foot { display: flex; gap: 10px; justify-content: flex-end; flex-wrap: wrap } .box .foot .left { margin-right: auto }
+.amb { background: var(--amber-soft); color: var(--amber-ink); border-radius: 9px; padding: 9px 13px }
+@keyframes in { from { opacity: 0 } }
+@media (max-width: 760px) {
+  .page { padding: 18px 16px 40px }
+  .veil { place-items: end stretch; padding: 0 } .box { max-width: none; border-radius: 18px 18px 0 0; padding: 22px 18px calc(18px + env(safe-area-inset-bottom)) }
+  .box .foot > .btn { flex: 1 } .btn { min-height: 46px } .ico { width: 44px; height: 44px }
+  input, select, textarea { font-size: 16px }
+}
+@media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important } }
