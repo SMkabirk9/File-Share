@@ -15,6 +15,7 @@ impl filezy_core::Native for Env {
         });
         true
     }
+    fn launch(&self, p: &str) -> bool { std::env::var_os("FILEZY_LAUNCHED").is_some_and(|f| std::fs::write(f, p).is_ok()) }
     fn copied(&self) -> Vec<String> { std::env::var("FILEZY_COPIED").unwrap_or_default().split(';').filter(|s| !s.is_empty()).map(Into::into).collect() }
     fn pick(&self, k: &str) -> Vec<String> { std::env::var(format!("FILEZY_PICK_{}", if k.contains("folder") { "FOLDER" } else { "FILES" })).unwrap_or_default().split(';').filter(|s| !s.is_empty()).map(Into::into).collect() }
 }

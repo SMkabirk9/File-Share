@@ -21,7 +21,16 @@ pub struct Share {
     /// The only devices that may see it. Empty means everyone.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub only: Vec<Known>,
+    /// The moment it ends, in seconds since 1970. 0 means it stays.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub until: u64,
 }
+fn is_zero(v: &u64) -> bool { *v == 0 }
+impl Share { pub fn over(&self) -> bool { self.until != 0 && self.until <= now() } }
+
+/// One device's own permission, whatever the rest may do.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct Right { pub id: String, pub name: String, pub write: bool }
 
 /// A device, or a folder on it, kept at the top of the window.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, Default)]
@@ -60,6 +69,10 @@ pub struct Config {
     pub peer_tokens: HashMap<String, String>,
     pub manual_peers: Vec<String>,
     pub pins: Vec<Pin>,
+    pub rights: Vec<Right>,
+    /// Bytes a second for everything together; 0 for no limit.
+    pub limit: u64,
+    pub updates: bool,
 }
 
 impl Default for Config {
@@ -68,7 +81,7 @@ impl Default for Config {
             name: String::new(), lang: "bn".into(), theme: "auto".into(), mode: Mode::Unset, sharing: true, pw_hash: String::new(),
             shares: vec![], usb_shared: vec![], usb_ignored: vec![], allow_write: false, show_hidden: false,
             allow_browser: true, receive: Receive::Ask, trusted: vec![], blocked: vec![], printers: vec![],
-            download_dir: String::new(), autostart: true, sessions: vec![], peer_tokens: HashMap::new(), manual_peers: vec![], pins: vec![],
+            download_dir: String::new(), autostart: true, sessions: vec![], peer_tokens: HashMap::new(), manual_peers: vec![], pins: vec![], rights: vec![], limit: 0, updates: true,
         }
     }
 }

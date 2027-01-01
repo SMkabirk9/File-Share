@@ -66,7 +66,7 @@ pub async fn accept(State(n): State<N>, Extension(c): Extension<Caller>, Query(o
     std::fs::create_dir_all(&dir)?;
     let file = dir.join(format!("{id}.{e}"));
     let busy = Live::new(&n);
-    if let Err(x) = crate::jobs::pump(q.into_body().into_data_stream().map(|r| r.map_err(anyhow::Error::from)), &file, 0, 1 << 30, |_| true).await { let _ = std::fs::remove_file(&file); return Err(x.into()); }
+    if let Err(x) = crate::jobs::pump(q.into_body().into_data_stream().map(|r| r.map_err(anyhow::Error::from)), &file, 0, 1 << 30, None, |_| true).await { let _ = std::fs::remove_file(&file); return Err(x.into()); }
     let name: String = o.name.chars().filter(|c| !c.is_control()).take(120).collect();
     let j = Job { id: id.clone(), name: name.clone(), who: c.name.clone(), from: c.id.clone(), printer: o.printer.clone(), state: "queued".into(), error: String::new(), at: now(), t: Instant2(Instant::now()) };
     { let mut m = n.prints.lock(); m.retain(|_, j| j.t.0.elapsed().as_secs() < 3600 || !matches!(j.state.as_str(), "done" | "error" | "cancelled")); m.insert(id.clone(), j); }

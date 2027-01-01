@@ -1,5 +1,8 @@
 //! Filezy: share files and printers between the devices of one local network.
 #![allow(deprecated)]
+pub mod live;
+pub mod update;
+pub mod thumb;
 pub mod api;
 pub mod clip;
 pub mod config;
@@ -50,6 +53,8 @@ pub trait Native: Send + Sync {
     fn copied(&self) -> Vec<String> { vec![] }
     /// Open a copied file. False when this system has no own way to do it.
     fn open(&self, _path: &str) -> bool { false }
+    /// Show a file in the program that this system uses for its kind.
+    fn launch(&self, path: &str) -> bool { self.open(path) }
 }
 
 pub struct Options {
@@ -86,6 +91,11 @@ pub struct Node {
     pub web_port: AtomicU64,
     pub owner_port: AtomicU64,
     pub streams: AtomicU64,
+    pub live: Mutex<live::Live>,
+    pub pace: live::Pace,
+    /// A newer version, once one is out.
+    pub newer: Mutex<Value>,
+    pub thumbs: tokio::sync::Semaphore,
     pub usb_seen: Mutex<Vec<String>>,
     pub poke: tokio::sync::Notify,
     pub dropped: Mutex<Value>,
@@ -150,6 +160,16 @@ impl Node {
     pub fn busy(&self) -> bool { self.streams.load(Ordering::Relaxed) > 0 || self.jobs.active() > 0 }
 }
 
+fn wipe(dir: &std::path::Path) {
+    for e in std::fs::read_dir(dir).into_iter().flatten().flatten() {
+        let p = e.path();
+        if p.is_dir() { wipe(&p); let _ = std::fs::remove_dir(&p); continue; }
+        #[allow(clippy::permissions_set_readonly_false)]
+        if let Ok(m) = e.metadata() { let mut r = m.permissions(); r.set_readonly(false); let _ = std::fs::set_permissions(&p, r); }
+        let _ = std::fs::remove_file(&p);
+    }
+}
+
 pub async fn start(o: Options) -> anyhow::Result<N> {
     std::fs::create_dir_all(&o.dir)?;
     let ident = tls::Identity::load_or_create(&o.dir)?;
@@ -159,17 +179,21 @@ pub async fn start(o: Options) -> anyhow::Result<N> {
     cfg.save(&o.dir)?;
     let mut log: VecDeque<LogRow> = std::fs::read(o.dir.join("activity.json")).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
     for r in log.iter_mut().filter(|r| r.id.is_empty()) { r.id = rand_id(6); }
+    // Files that were only looked at the last time.
+    wipe(&o.dir.join("open"));
     let node = Arc::new(Node {
         jobs: jobs::Jobs::load(&o.dir), dir: o.dir, ident, cfg: RwLock::new(cfg), rev: AtomicU64::new(now()), events: broadcast::channel(256).0,
         peers: Default::default(), clients: Default::default(), ext: o.external, native: o.native, offers: Default::default(), prints: Default::default(),
         print_lock: Default::default(), log: Mutex::new(log), log_new: Default::default(), guests: Default::default(), fails: Default::default(), owner_token: rand_id(24),
-        port: AtomicU64::new(0), web_port: AtomicU64::new(0), owner_port: AtomicU64::new(0), streams: AtomicU64::new(0),
+        port: AtomicU64::new(0), web_port: AtomicU64::new(0), owner_port: AtomicU64::new(0), streams: AtomicU64::new(0), live: Default::default(), pace: Default::default(), newer: Default::default(), thumbs: tokio::sync::Semaphore::new(3),
         usb_seen: Mutex::new(platform::drives().into_iter().filter(|d| d.usb).map(|d| d.serial).collect()), poke: Default::default(), dropped: Default::default(), windows: Default::default(),
     });
     server::listen(node.clone(), o.port, o.web_port).await?;
     discovery::run(node.clone(), o.discover).await;
     jobs::resume_all(&node);
     housekeeping(node.clone());
+    live::run(node.clone());
+    update::watch(node.clone());
     Ok(node)
 }
 
@@ -178,6 +202,7 @@ fn housekeeping(node: N) {
     tokio::spawn(async move {
         let mut t = tokio::time::interval(std::time::Duration::from_secs(3));
         let mut mark = platform::drive_mark();
+        let mut before = config::now();
         loop {
             t.tick().await;
             let now = platform::drive_mark();
@@ -188,6 +213,11 @@ fn housekeeping(node: N) {
                 let m = n.clone();
                 let _ = tokio::task::spawn_blocking(move || usb_watch(&m)).await;
             }
+            // Shares whose time is up stay on the list, closed, until the owner extends or removes them.
+            let at = config::now();
+            let ended: Vec<String> = n.cfg.read().shares.iter().filter(|s| s.until > before && s.until <= at).map(|s| s.name.clone()).collect();
+            before = at;
+            if !ended.is_empty() { n.note("", "ended", &api::few(ended.iter().map(String::as_str))); n.update(|_| ()); }
             n.save_log();
             offers::expire(&n);
             n.guests.lock().retain(|_, g| g.seen.elapsed().as_secs() < 86400 * 7);

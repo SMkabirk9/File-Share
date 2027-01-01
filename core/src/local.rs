@@ -13,6 +13,8 @@ pub fn router(n: N) -> Router {
         .route("/local/settings", post(settings))
         .route("/local/share", post(share).put(audience).delete(unshare))
         .route("/local/pin", post(pin))
+        .route("/local/live", get(|State(n): State<N>| async move { Json(crate::live::view(&n)) }).post(stop))
+        .route("/local/right", post(right))
         .route("/local/usb", post(usb))
         .route("/local/people", post(people))
         .route("/local/printers", get(|| async { Json(tokio::task::spawn_blocking(print::installed).await.unwrap_or_default()) }))
@@ -45,7 +47,7 @@ async fn state(State(n): State<N>) -> Json<Value> {
     let c = n.cfg.read().clone();
     let drives: Vec<_> = platform::drives().into_iter().map(|d| json!({"path": d.path, "name": d.name, "serial": d.serial, "usb": d.usb, "size": d.size, "free": d.free, "shared": c.usb_shared.contains(&d.serial)})).collect();
     let (port, web) = peers::ports(&n);
-    Json(json!({"name": c.name, "lang": c.lang, "theme": c.theme, "mode": c.mode, "sharing": c.sharing, "pins": c.pins, "has_password": !c.pw_hash.is_empty(), "shares": c.shares, "allow_write": c.allow_write,
+    Json(json!({"name": c.name, "lang": c.lang, "theme": c.theme, "mode": c.mode, "sharing": c.sharing, "pins": c.pins, "rights": c.rights, "limit": c.limit, "updates": c.updates, "newer": *n.newer.lock(), "has_password": !c.pw_hash.is_empty(), "shares": c.shares, "allow_write": c.allow_write,
         "show_hidden": c.show_hidden, "allow_browser": c.allow_browser, "receive": c.receive, "trusted": c.trusted, "blocked": c.blocked, "printers": c.printers,
         "download_dir": n.download_dir().display().to_string(), "autostart": c.autostart, "sessions": c.sessions.iter().filter(|s| s.until > now()).map(|s| s.who.clone()).collect::<Vec<_>>(),
         "drives": drives, "phone": n.phone(), "ips": discovery::my_ips(), "port": port, "web_port": web, "url": n.web_url(), "manual": c.manual_peers, "dropped": std::mem::take(&mut *n.dropped.lock())}))
@@ -63,7 +65,7 @@ async fn events(State(n): State<N>) -> impl IntoResponse {
 
 #[derive(Deserialize, Default)]
 #[serde(default)]
-struct Set { name: Option<String>, lang: Option<String>, theme: Option<String>, mode: Option<Mode>, sharing: Option<bool>, password: Option<String>, allow_write: Option<bool>, show_hidden: Option<bool>, allow_browser: Option<bool>, receive: Option<Receive>, printers: Option<Vec<String>>, download_dir: Option<String>, autostart: Option<bool> }
+struct Set { name: Option<String>, lang: Option<String>, theme: Option<String>, mode: Option<Mode>, sharing: Option<bool>, limit: Option<u64>, updates: Option<bool>, password: Option<String>, allow_write: Option<bool>, show_hidden: Option<bool>, allow_browser: Option<bool>, receive: Option<Receive>, printers: Option<Vec<String>>, download_dir: Option<String>, autostart: Option<bool> }
 
 async fn settings(State(n): State<N>, Json(s): Json<Set>) -> Res {
     if let Some(d) = &s.download_dir {
@@ -81,6 +83,8 @@ async fn settings(State(n): State<N>, Json(s): Json<Set>) -> Res {
         if let Some(v) = s.theme { c.theme = v; }
         if let Some(v) = s.mode { c.mode = v; }
         if let Some(v) = s.sharing { c.sharing = v; }
+        if let Some(v) = s.limit { c.limit = if v == 0 { 0 } else { v.max(100_000) }; }
+        if let Some(v) = s.updates { c.updates = v; }
         // A new password signs everybody out.
         if let Some(v) = hash { c.pw_hash = v; c.sessions.clear(); }
         if let Some(v) = s.allow_write { c.allow_write = v; }
@@ -96,7 +100,7 @@ async fn settings(State(n): State<N>, Json(s): Json<Set>) -> Res {
 }
 
 #[derive(Deserialize)]
-struct NewShare { #[serde(default)] items: Vec<String>, #[serde(default)] back: Vec<Share>, #[serde(default)] ids: Vec<String>, only: Option<Vec<Known>> }
+struct NewShare { #[serde(default)] items: Vec<String>, #[serde(default)] back: Vec<Share>, #[serde(default)] ids: Vec<String>, only: Option<Vec<Known>>, until: Option<u64> }
 
 async fn share(State(n): State<N>, Json(a): Json<NewShare>) -> Res {
     let mut add = vec![];
@@ -110,7 +114,7 @@ async fn share(State(n): State<N>, Json(a): Json<NewShare>) -> Res {
                 (nm, m.is_dir())
             }
         };
-        add.push(Share { id: rand_id(6), path: p, name, dir, only: only.clone() });
+        add.push(Share { id: rand_id(6), path: p, name, dir, only: only.clone(), until: a.until.unwrap_or(0) });
     }
     if !add.is_empty() { n.log(&names(&only), "share", &api::few(add.iter().map(|s| s.name.as_str())), add.iter().filter(|s| !s.path.contains("://")).map(|s| s.path.clone()).collect()); }
     // "back" undoes a removal with the same names and addresses as before.
@@ -118,7 +122,7 @@ async fn share(State(n): State<N>, Json(a): Json<NewShare>) -> Res {
     n.update(|c| for s in add {
         match c.shares.iter_mut().find(|x| x.path == s.path) {
             // Shared once more with a new choice: the new choice counts.
-            Some(x) => if a.only.is_some() { x.only = s.only; },
+            Some(x) => { if a.only.is_some() { x.only = s.only; } if let Some(t) = a.until { x.until = t; } }
             None => c.shares.push(s),
         }
     });
@@ -129,9 +133,21 @@ fn names(v: &[Known]) -> String { v.iter().map(|k| k.name.as_str()).collect::<Ve
 /// Who may see these from now on.
 async fn audience(State(n): State<N>, Json(a): Json<NewShare>) -> Res {
     let only = a.only.ok_or(err(400, "bad_path"))?;
+    let until = a.until;
     let ids: std::collections::HashSet<_> = a.ids.into_iter().collect();
-    let v: Vec<Share> = n.update(|c| c.shares.iter_mut().filter(|s| ids.contains(&s.id)).map(|s| { s.only = only.clone(); s.clone() }).collect());
+    let v: Vec<Share> = n.update(|c| c.shares.iter_mut().filter(|s| ids.contains(&s.id)).map(|s| { s.only = only.clone(); if let Some(t) = until { s.until = t; } s.clone() }).collect());
     if !v.is_empty() { n.log(&names(&only), "audience", &api::few(v.iter().map(|s| s.name.as_str())), v.iter().filter(|s| !s.path.contains("://")).map(|s| s.path.clone()).collect()); }
+    ok()
+}
+
+#[derive(Deserialize)]
+struct Taker { from: String, who: String }
+async fn stop(State(n): State<N>, Json(a): Json<Taker>) -> Res { crate::live::stop(&n, &a.from, &a.who); ok() }
+
+#[derive(Deserialize)]
+struct NewRight { id: String, name: String, write: Option<bool> }
+async fn right(State(n): State<N>, Json(a): Json<NewRight>) -> Res {
+    n.update(|c| { c.rights.retain(|r| r.id != a.id); if let Some(write) = a.write { c.rights.push(Right { id: a.id, name: a.name, write }); } });
     ok()
 }
 
@@ -243,10 +259,20 @@ async fn people(State(n): State<N>, Json(a): Json<Person>) -> Res {
     ok()
 }
 
+/// What may be opened in the PC's own program without copying it first: documents, pictures and media, nothing that runs.
+const OPENS: &[&str] = &["pdf", "doc", "docx", "odt", "rtf", "xls", "xlsx", "ods", "csv", "ppt", "pptx", "odp", "pps", "ppsx", "txt", "log", "md", "epub", "xps", "jpg", "jpeg", "png", "gif", "webp", "bmp", "tif", "tiff", "heic", "heif", "avif", "psd", "ai", "eps", "raw", "cr2", "nef", "dng",
+    "mp4", "m4v", "webm", "mov", "mkv", "avi", "3gp", "wmv", "flv", "mpg", "mpeg", "ts", "vob", "mp3", "m4a", "aac", "wav", "ogg", "opus", "flac", "wma", "amr", "mid", "zip", "rar", "7z", "dwg", "dxf", "pub", "vsdx", "srt", "json", "xml"];
+
 #[derive(Deserialize)]
-struct Fetch { peer: String, root: String, items: Vec<String>, names: Vec<String>, #[serde(default)] dest: String }
+struct Fetch { peer: String, root: String, items: Vec<String>, names: Vec<String>, #[serde(default)] dest: String, #[serde(default)] open: bool }
 async fn fetch(State(n): State<N>, Json(a): Json<Fetch>) -> Res {
-    let id = jobs::fetch(&n, &a.peer, &a.root, a.items, a.names, if a.dest.is_empty() { None } else { Some(a.dest.into()) })?;
+    let dest = if a.open {
+        // Programs are never started straight from another device.
+        let e = a.names.first().and_then(|s| Path::new(s).extension()).map(|e| e.to_string_lossy().to_lowercase()).unwrap_or_default();
+        if a.items.len() != 1 || !OPENS.contains(&e.as_str()) { return Err(err(415, "no_open")); }
+        Some(n.dir.join("open").join(rand_id(6)))
+    } else if a.dest.is_empty() { None } else { Some(a.dest.into()) };
+    let id = jobs::fetch(&n, &a.peer, &a.root, a.items, a.names, dest, a.open)?;
     Ok(Json(json!({"id": id})).into_response())
 }
 #[derive(Deserialize)]

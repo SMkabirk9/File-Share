@@ -318,6 +318,8 @@ async fn pause_cancel_and_missing_files() {
     a.wait(&j, "done").await;
     assert_eq!(std::fs::metadata(a.path("in/s/big.bin")).unwrap().len(), 300_000_000);
     let j = a.post("/local/fetch", f).await.1["id"].as_str().unwrap().to_string();
+    a.wait(&j, "clash").await;
+    a.post(&format!("/local/jobs/{j}/both"), json!({})).await;
     let p = a.path("in/s (2)/big.bin.filezy-part");
     while !p.exists() { tokio::time::sleep(Duration::from_millis(2)).await; }
     a.post(&format!("/local/jobs/{j}/cancel"), json!({})).await;
@@ -485,4 +487,139 @@ async fn a_running_read_ends_when_the_share_does() {
     let mut got = 0u64;
     let end = loop { match r.chunk().await { Ok(Some(c)) => got += c.len() as u64, Ok(None) => break true, Err(_) => break false } };
     assert!(!end && got < 2 << 30, "{end} {got}");
+}
+
+impl Dev {
+    async fn until<F: Fn(&Value) -> bool>(&self, p: &str, f: F) -> Value {
+        let t = Instant::now();
+        loop { let v = self.get(p).await.1; if f(&v) { return v; } assert!(t.elapsed().as_secs() < 30, "{p}: {v}"); tokio::time::sleep(Duration::from_millis(60)).await; }
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn time_limit_and_own_permissions() {
+    let (a, b, c) = (Dev::new("A").await, Dev::new("B").await, Dev::new("C").await);
+    a.know(&b).await; c.know(&b).await;
+    std::fs::create_dir(b.path("s")).unwrap();
+    let u = |s: &str| format!("/x/p/{}/{s}", b.id());
+    b.post("/local/share", json!({"items": [b.path("s")], "only": [], "until": now() + 2})).await;
+    assert_eq!(a.names(&b).await, ["s"]);
+    tokio::time::sleep(Duration::from_secs(3)).await;
+    // Closed by itself, in the open mode too, and still on the owner's list.
+    assert!(a.names(&b).await.is_empty());
+    b.n.update(|g| g.shares[0].only = vec![Known { id: a.id().into(), name: "A".into() }]);
+    let id = b.n.cfg.read().shares[0].id.clone();
+    assert_eq!(a.get(&u(&format!("list?root={id}&path="))).await.0, 404);
+    b.until("/local/log", |v| v.as_array().unwrap().iter().any(|r| r["what"] == "ended")).await;
+    assert_eq!(b.send_as(reqwest::Method::PUT, "/local/share", json!({"ids": [id], "only": [], "until": 0})).await.0, 200);
+    assert_eq!(a.names(&b).await, ["s"]);
+    // One may change things, the others only look.
+    let mk = |n: &str| json!({"root": id, "path": "", "name": n});
+    assert_eq!(a.post(&u("mkdir"), mk("1")).await.0, 403);
+    b.post("/local/right", json!({"id": a.id(), "name": "A", "write": true})).await;
+    assert_eq!(a.post(&u("mkdir"), mk("1")).await.0, 200);
+    assert_eq!(c.post(&u("mkdir"), mk("2")).await.0, 403);
+    // A browser that comes through A is not A.
+    let r = a.web.post(a.w(&u("mkdir"))).header("x-fz", "1").json(&mk("3")).send().await.unwrap();
+    assert_eq!(r.status(), 403);
+    // And the other way round.
+    b.set(json!({"allow_write": true})).await;
+    b.post("/local/right", json!({"id": a.id(), "name": "A", "write": false})).await;
+    assert_eq!(a.post(&u("mkdir"), mk("4")).await.0, 403);
+    assert_eq!(c.post(&u("mkdir"), mk("5")).await.0, 200);
+    a.know(&b).await; c.know(&b).await;
+    assert_eq!((a.get("/x/peers").await.1[0]["write"].clone(), c.get("/x/peers").await.1[0]["write"].clone()), (json!(false), json!(true)));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn taken_names_are_asked_about() {
+    let (a, b) = (Dev::new("A").await, Dev::new("B").await);
+    a.know(&b).await;
+    for (p, t) in [("d/x.txt", "new"), ("d/sub/y.txt", "new"), ("d/z.txt", "new")] { std::fs::create_dir_all(b.path(p).parent().unwrap()).unwrap(); std::fs::write(b.path(p), t).unwrap(); }
+    let root = b.share("d").await;
+    let get = || async { a.post("/local/fetch", json!({"peer": b.id(), "root": root, "items": [""], "names": ["d"]})).await.1["id"].as_str().unwrap().to_string() };
+    let read = |p: &str| std::fs::read_to_string(a.path(p)).unwrap_or_default();
+    a.wait(&get().await, "done").await;
+    std::fs::write(a.path("in/d/x.txt"), "mine").unwrap();
+    std::fs::remove_file(a.path("in/d/z.txt")).unwrap();
+    // Nothing is touched before the answer.
+    let j = get().await;
+    let v = a.wait(&j, "clash").await;
+    assert_eq!(v["taken_n"], 2);
+    assert_eq!((read("in/d/x.txt").as_str(), a.path("in/d/z.txt").exists()), ("mine", false));
+    a.post(&format!("/local/jobs/{j}/skip"), json!({})).await;
+    a.wait(&j, "done").await;
+    assert_eq!((read("in/d/x.txt").as_str(), read("in/d/z.txt").as_str()), ("mine", "new"));
+    let j = get().await; a.wait(&j, "clash").await; a.post(&format!("/local/jobs/{j}/both"), json!({})).await; a.wait(&j, "done").await;
+    assert_eq!((read("in/d/x.txt").as_str(), read("in/d (2)/x.txt").as_str()), ("mine", "new"));
+    let j = get().await; a.wait(&j, "clash").await; a.post(&format!("/local/jobs/{j}/replace"), json!({})).await; a.wait(&j, "done").await;
+    assert_eq!((read("in/d/x.txt").as_str(), a.path("in/d (3)").exists()), ("new", false));
+    // The same when putting things into a folder of another device.
+    b.set(json!({"allow_write": true})).await;
+    std::fs::create_dir_all(a.path("out/sub")).unwrap();
+    std::fs::write(a.path("out/x.txt"), "sent").unwrap();
+    std::fs::write(a.path("out/sub/y.txt"), "sent").unwrap();
+    let put = || async { a.post("/local/send", json!({"peer": b.id(), "items": [a.path("out/x.txt"), a.path("out/sub")], "root": root, "path": ""})).await.1["id"].as_str().unwrap().to_string() };
+    let j = put().await;
+    assert_eq!(a.wait(&j, "clash").await["taken_n"], 2);
+    assert_eq!(std::fs::read_to_string(b.path("d/x.txt")).unwrap(), "new");
+    a.post(&format!("/local/jobs/{j}/replace"), json!({})).await; a.wait(&j, "done").await;
+    assert_eq!(std::fs::read_to_string(b.path("d/x.txt")).unwrap(), "sent");
+    assert_eq!(std::fs::read_to_string(b.path("d/sub/y.txt")).unwrap(), "sent");
+    // Filling up a folder never leads into what is meant for somebody else.
+    b.post("/local/share", json!({"items": [b.path("d/sub")], "only": [{"id": "x", "name": "X"}]})).await;
+    std::fs::write(a.path("out/sub/new.txt"), "sent").unwrap();
+    for (i, w) in ["", "replace"].iter().enumerate() {
+        let r = a.post(&format!("/x/p/{}/offer", b.id()), json!({"root": root, "path": "", "ask": true, "clash": w, "files": [{"name": "sub/new.txt", "size": 4}]})).await;
+        assert_eq!(r.0, 403, "{i} {:?}", r.1);
+    }
+    assert!(!b.path("d/sub/new.txt").exists());
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn live_view_stop_and_speed_limit() {
+    let (a, b) = (Dev::new("PC1").await, Dev::new("B").await);
+    a.know(&b).await;
+    std::fs::File::create(b.path("film.bin")).unwrap().set_len(60_000_000).unwrap();
+    let root = b.share("film.bin").await;
+    b.set(json!({"limit": 5_000_000})).await;
+    let t = Instant::now();
+    let j = a.post("/local/fetch", json!({"peer": b.id(), "root": root, "items": [""], "names": ["film.bin"]})).await.1["id"].as_str().unwrap().to_string();
+    let v = b.until("/local/live", |v| v["now"][0]["speed"].as_u64().unwrap_or(0) > 0).await;
+    let r = &v["now"][0];
+    assert_eq!((r["who"].as_str(), r["item"].as_str(), r["what"].as_str(), r["size"].as_u64()), (Some("PC1"), Some("film.bin"), Some("copy"), Some(60_000_000)));
+    assert!(r["path"].as_str().unwrap().ends_with("film.bin"));
+    tokio::time::sleep(Duration::from_secs(3)).await;
+    let got = b.get("/local/live").await.1["now"][0]["got"].as_u64().unwrap() as f64;
+    assert!(got / t.elapsed().as_secs_f64() < 7_500_000.0, "{got} in {:?}", t.elapsed());
+    b.post("/local/live", json!({"from": a.id(), "who": "PC1"})).await;
+    assert_eq!(a.wait(&j, "error").await["error"], "stopped");
+    b.until("/local/live", |v| v["count"] == 0 && v["old"][0]["state"] == "cut").await;
+    // The owner lets it go on later, from where it was.
+    b.set(json!({"limit": 0})).await;
+    tokio::time::sleep(Duration::from_secs(11)).await;
+    a.post(&format!("/local/jobs/{j}/retry"), json!({})).await;
+    a.wait(&j, "done").await;
+    assert_eq!(std::fs::metadata(a.path("in/film.bin")).unwrap().len(), 60_000_000);
+    b.until("/local/live", |v| v["count"] == 0 && v["old"][0]["state"] == "done").await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn small_pictures_and_opening_without_a_copy() {
+    let (a, b) = (Dev::new("A").await, Dev::new("B").await);
+    a.know(&b).await;
+    std::fs::create_dir(b.path("p")).unwrap();
+    image::DynamicImage::new_rgb8(3000, 2000).save(b.path("p/a.jpg")).unwrap();
+    std::fs::write(b.path("p/bad.jpg"), "no").unwrap();
+    std::fs::write(b.path("p/run.exe"), "MZ").unwrap();
+    let root = b.share("p").await;
+    for _ in 0..2 {
+        let r = a.own.get(a.o(&format!("/x/p/{}/thumb?root={root}&path=a.jpg", b.id()))).send().await.unwrap();
+        assert_eq!((r.status().as_u16(), r.headers()["content-type"].to_str().unwrap()), (200, "image/jpeg"));
+        let i = image::load_from_memory(&r.bytes().await.unwrap()).unwrap();
+        assert_eq!(i.width(), 320);
+    }
+    for w in ["bad.jpg", "run.exe", "..%2Fdata%2Fdevice.key"] { assert!(a.get(&format!("/x/p/{}/thumb?root={root}&path={w}", b.id())).await.0 >= 400); }
+    // Programs are never opened straight from another device.
+    for w in ["run.exe", "a.jpg.bat", "x"] { assert_eq!(a.post("/local/fetch", json!({"peer": b.id(), "root": root, "items": [w], "names": [w], "open": true})).await.0, 415, "{w}"); }
 }

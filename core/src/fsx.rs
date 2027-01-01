@@ -33,6 +33,8 @@ pub trait External: Send + Sync {
     fn stat(&self, uri: &str, rel: &str) -> io::Result<Entry>;
     fn list(&self, uri: &str, rel: &str) -> io::Result<Vec<Entry>>;
     fn open(&self, uri: &str, rel: &str) -> io::Result<File>;
+    /// A small JPEG of a photo or video, when the system can make one.
+    fn thumb(&self, _uri: &str, _rel: &str) -> Option<Vec<u8>> { None }
 }
 
 #[derive(Clone)]
@@ -77,6 +79,15 @@ fn hidden_attr(_: &std::fs::Metadata) -> bool { false }
 impl Rules {
     /// A bar counts from its own place downwards. What is shared by itself inside it follows its own choice.
     fn private(&self, base: &Path, full: &Path) -> bool { self.private.iter().any(|p| full.starts_with(p)) || self.barred.iter().any(|p| full.starts_with(p) && p.starts_with(base)) }
+    /// May something be put at this place? Looks at the nearest folder that exists. `ok` remembers folders already seen.
+    pub fn reach(&self, base: &Path, p: &Path, ok: &mut std::collections::HashSet<PathBuf>) -> bool {
+        if !p.exists() && p.parent().is_some_and(|d| ok.contains(d)) { return true; }
+        let mut q = p;
+        let real = loop { match std::fs::canonicalize(q) { Ok(r) => break r, Err(_) => match q.parent() { Some(d) => q = d, None => return false } } };
+        if !self.allowed(base, &real) { return false; }
+        if let Some(d) = p.parent() { if q != p { ok.insert(d.into()); } }
+        true
+    }
     /// True when this folder holds something the one who asks may not even see, so it must not be moved or deleted.
     pub fn holds_hidden(&self, p: &Path) -> bool { self.private.iter().chain(&self.barred).any(|b| b.starts_with(p)) }
 

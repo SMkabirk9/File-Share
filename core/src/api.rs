@@ -1,5 +1,5 @@
 //! What one device offers to the others.
-use crate::{config::*, fsx::{self, Entry, Loc}, offers, peers, print, server::{err, Caller, Fail, Kind, PeerId, Res}, Fails, N};
+use crate::{live, config::*, fsx::{self, Entry, Loc}, offers, peers, print, server::{err, Caller, Fail, Kind, PeerId, Res}, Fails, N};
 use argon2::{password_hash::{PasswordHash, SaltString}, Argon2, PasswordHasher, PasswordVerifier};
 use axum::{body::Body, extract::{ConnectInfo, DefaultBodyLimit, Query, Request, State}, http::{header, HeaderMap, HeaderValue, Method, StatusCode}, middleware::{self, Next}, response::{IntoResponse, Response}, routing::{get, post, put}, Extension, Json, Router};
 use bytes::Bytes;
@@ -18,13 +18,14 @@ fn flag<'de, D: serde::Deserializer<'de>>(d: D) -> Result<bool, D::Error> { Ok(m
 
 pub fn router(n: N) -> Router {
     Router::new()
-        .route("/v1/hello", get(|State(n): State<N>, Extension(c): Extension<Caller>| async move { Json(peers::my_hello(&n, has_pass(&n, &c))) }))
+        .route("/v1/hello", get(|State(n): State<N>, Extension(c): Extension<Caller>| async move { Json(peers::my_hello(&n, has_pass(&n, &c), may_write(&n, &c))) }))
         .route("/v1/auth", post(auth))
         .route("/v1/roots", get(roots))
         .route("/v1/list", get(list))
         .route("/v1/tree", get(tree))
         .route("/v1/search", get(search))
         .route("/v1/file", get(file))
+        .route("/v1/thumb", get(crate::thumb::get))
         .route("/v1/zip", get(zip))
         .route("/v1/mkdir", post(mkdir))
         .route("/v1/rename", post(rename))
@@ -120,7 +121,7 @@ async fn auth(State(n): State<N>, Extension(c): Extension<Caller>, Json(p): Json
 
 /// A share with names on it is for the apps of those devices. A browser cannot prove which device it
 /// runs on, and one that comes in through another PC is not that PC, so browsers never see it.
-pub fn sees(c: &Caller, s: &Share) -> bool { c.kind == Kind::Owner || s.only.is_empty() || (c.kind == Kind::Peer && !c.browser && s.only.iter().any(|k| k.id == c.id)) }
+pub fn sees(c: &Caller, s: &Share) -> bool { c.kind == Kind::Owner || !s.over() && (s.only.is_empty() || (c.kind == Kind::Peer && !c.browser && s.only.iter().any(|k| k.id == c.id))) }
 
 /// The rules for this caller. In the open modes a whole drive is visible, so what is meant for others is cut out of it here.
 pub fn rules(n: &N, c: &Caller) -> fsx::Rules {
@@ -257,7 +258,7 @@ fn range(h: &str, size: u64) -> Option<(u64, u64)> {
     (s <= e && s < size).then(|| (s, e - s + 1))
 }
 
-pub fn read_stream(n: N, f: std::fs::File, start: u64, len: u64, ok: Option<Still>) -> impl futures::Stream<Item = std::io::Result<Bytes>> {
+pub fn read_stream(n: N, f: std::fs::File, start: u64, len: u64, ok: Option<Still>, hold: Option<live::Hold>, pace: bool) -> impl futures::Stream<Item = std::io::Result<Bytes>> {
     let (tx, rx) = tokio::sync::mpsc::channel(4);
     n.streams.fetch_add(1, Ordering::Relaxed);
     tokio::task::spawn_blocking(move || {
@@ -269,13 +270,17 @@ pub fn read_stream(n: N, f: std::fs::File, start: u64, len: u64, ok: Option<Stil
             while left > 0 {
                 // Turning sharing off, or taking a file off the list, also ends what is being read right now.
                 w.check()?;
+                if hold.as_ref().is_some_and(|h| h.stopped()) { return Err(std::io::ErrorKind::PermissionDenied.into()); }
                 let want = left.min(BLOCK as u64) as usize;
                 let mut b = Vec::with_capacity(want);
                 (&mut f).take(want as u64).read_to_end(&mut b)?;
                 // The file got shorter while we were reading it.
                 if b.is_empty() { return Err(std::io::ErrorKind::UnexpectedEof.into()); }
                 left -= b.len() as u64;
+                let k = b.len() as u64;
                 if tx.blocking_send(Ok(Bytes::from(b))).is_err() { break; }
+                if let Some(h) = &hold { h.add(k); }
+                if pace { let max = n.cfg.read().limit; std::thread::sleep(n.pace.after(k, max)); }
             }
             Ok(())
         };
@@ -287,15 +292,16 @@ pub fn read_stream(n: N, f: std::fs::File, start: u64, len: u64, ok: Option<Stil
 
 async fn file(State(n): State<N>, Extension(c): Extension<Caller>, Query(a): Query<At>, m: Method, h: HeaderMap) -> Res {
     gate(&n, &c)?;
+    if live::stopped(&n, &c) { return Err(err(403, "stopped")); }
     let (n2, c2) = (n.clone(), c.clone());
-    let ok = still(&n, &c, &a.root, &a.path);
+    let (ok, a_dl) = (still(&n, &c, &a.root, &a.path), a.dl);
     let (f, e, name, at) = blocking(move || {
         let (l, name) = locate(&n2, &c2, &a.root, &a.path)?;
         let e = l.stat()?;
         if e.dir { return Err(err(400, "is_folder")); }
         Ok((l.open()?, e, name, l.place()))
     }).await?;
-    let tag = etag(&e);
+    let (tag, place) = (etag(&e), at.first().cloned().unwrap_or_default());
     // A copy that is being continued must be of the same version of the file.
     if let Some(w) = h.get("x-fz-same").and_then(|v| v.to_str().ok()) { if w != tag { return Err(err(412, "changed")); } }
     let (mut start, mut len, mut st) = (0, e.size, StatusCode::OK);
@@ -306,9 +312,11 @@ async fn file(State(n): State<N>, Extension(c): Extension<Caller>, Query(a): Que
         }
     }
     if start == 0 && c.kind != Kind::Owner && !h.contains_key("x-fz-job") { n.log(&c.name, "copy", &name, at); }
+    let hold = if m == Method::HEAD { None } else { live::begin(&n, &c, &name, place, if h.contains_key("x-fz-job") || a_dl { "copy" } else { "view" }, e.size, start) };
+    let pace = c.kind != Kind::Owner;
     let mut r = Response::builder().status(st).header(header::CONTENT_LENGTH, len).header(header::ACCEPT_RANGES, "bytes").header(header::ETAG, tag);
     if st == StatusCode::PARTIAL_CONTENT { r = r.header(header::CONTENT_RANGE, format!("bytes {}-{}/{}", start, start + len - 1, e.size)); }
-    Ok(r.body(if m == Method::HEAD { Body::empty() } else { Body::from_stream(read_stream(n, f, start, len, ok)) }).unwrap())
+    Ok(r.body(if m == Method::HEAD { Body::empty() } else { Body::from_stream(read_stream(n, f, start, len, ok, hold, pace)) }).unwrap())
 }
 
 /// Only harmless kinds open in the page. Everything else downloads.
@@ -343,6 +351,8 @@ async fn zip(State(n): State<N>, Extension(c): Extension<Caller>, Query(a): Quer
     let (m, d, r) = (n.clone(), c.clone(), a.root.clone());
     let locs = blocking(move || items.iter().map(|p| locate(&m, &d, &r, p).map(|l| (l.0, l.1, p.clone()))).collect::<Res<Vec<_>>>()).await?;
     n.log(&c.name, "copy", &few(locs.iter().map(|l| l.1.as_str())), locs.iter().flat_map(|l| l.0.place()).collect());
+    if live::stopped(&n, &c) { return Err(err(403, "stopped")); }
+    let hold = live::begin(&n, &c, &few(locs.iter().map(|l| l.1.as_str())), locs.first().and_then(|l| l.0.place().first().cloned()).unwrap_or_default(), "zip", 0, 0);
     let (tx, rx) = tokio::sync::mpsc::channel(4);
     n.streams.fetch_add(1, Ordering::Relaxed);
     tokio::task::spawn_blocking(move || {
@@ -360,7 +370,9 @@ async fn zip(State(n): State<N>, Extension(c): Extension<Caller>, Query(a): Quer
                     let Ok(mut f) = l.open() else { return Ok(()) };
                     z.start_file(rel, o)?;
                     let mut b = vec![0u8; BLOCK];
-                    loop { let k = f.read(&mut b)?; if k == 0 { break; } z.write_all(&b[..k])?; w.check()?; }
+                    loop { let k = f.read(&mut b)?; if k == 0 { break; } z.write_all(&b[..k])?; w.check()?;
+                        if let Some(h) = &hold { if h.stopped() { return Err(std::io::ErrorKind::PermissionDenied.into()); } h.add(k as u64); }
+                        if c.kind != Kind::Owner { let max = n.cfg.read().limit; std::thread::sleep(n.pace.after(k as u64, max)); } }
                     Ok(())
                 };
                 match one() { Ok(()) => true, Err(e) => { bad = Some(e); false } }
@@ -375,9 +387,17 @@ async fn zip(State(n): State<N>, Extension(c): Extension<Caller>, Query(a): Quer
 
 // ---------- changes, only when the owner allows them ----------
 
+/// A device's own permission goes before the general one. A browser behind a device gets no more than both allow.
+pub fn may_write(n: &N, c: &Caller) -> bool {
+    if n.phone() { return false; }
+    let g = n.cfg.read();
+    let own = g.rights.iter().find(|r| c.kind == Kind::Peer && r.id == c.id).map(|r| r.write);
+    if c.browser { g.allow_write && own != Some(false) } else { own.unwrap_or(g.allow_write) }
+}
+
 pub fn writable(n: &N, c: &Caller) -> Res<()> {
     gate(n, c)?;
-    if n.phone() || !n.cfg.read().allow_write { return Err(err(403, "read_only")); }
+    if !may_write(n, c) { return Err(err(403, "read_only")); }
     Ok(())
 }
 

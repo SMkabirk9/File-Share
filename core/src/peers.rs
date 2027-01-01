@@ -85,12 +85,12 @@ pub async fn refresh(n: &N, id: String, addr: SocketAddr, rev: u64, manual: bool
     }
 }
 
-pub fn my_hello(n: &Node, authed: bool) -> Hello {
+pub fn my_hello(n: &Node, authed: bool, write: bool) -> Hello {
     let c = n.cfg.read();
     Hello {
         id: n.ident.id.clone(), name: c.name.clone(), os: crate::platform::os().into(),
         mode: if !c.sharing { Mode::Unset } else if n.phone() { Mode::Limited } else { c.mode }, locked: c.sharing && !n.phone() && c.mode == Mode::Password && !authed,
-        write: c.sharing && c.allow_write && !n.phone(), receive: c.receive, printers: if n.phone() { 0 } else { c.printers.len() },
+        write: c.sharing && write, receive: c.receive, printers: if n.phone() { 0 } else { c.printers.len() },
         version: crate::VERSION.into(), web: c.allow_browser,
     }
 }

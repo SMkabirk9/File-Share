@@ -193,11 +193,11 @@ pub fn peers_json(n: &Node, tokens: Option<&std::collections::HashMap<String, St
     v
 }
 
-async fn peer_list(State(a): State<App>, sid: Option<Extension<Sid>>) -> Json<Value> {
+async fn peer_list(State(a): State<App>, Extension(c): Extension<Caller>, sid: Option<Extension<Sid>>) -> Json<Value> {
     if a.owner { return Json(json!(peers_json(&a.n, None))); }
     let tokens = sid.and_then(|s| a.n.guests.lock().get(&s.0 .0).map(|g| g.tokens.clone())).unwrap_or_default();
     let mut v = peers_json(&a.n, Some(&tokens));
-    let mut me = serde_json::to_value(peers::my_hello(&a.n, tokens.contains_key(&a.n.ident.id))).unwrap();
+    let mut me = serde_json::to_value(peers::my_hello(&a.n, tokens.contains_key(&a.n.ident.id), api::may_write(&a.n, &c))).unwrap();
     me["here"] = json!(true);
     v.insert(0, me);
     Json(json!(v))
@@ -265,6 +265,7 @@ async fn through(State(a): State<App>, Extension(c): Extension<Caller>, sid: Opt
     if r.status().is_success() {
         match rest.as_str() {
             "file" => api::file_headers(r.headers_mut(), p.path.rsplit('/').next().filter(|s| !s.is_empty()).or(p.name.as_deref()).unwrap_or("file"), p.dl),
+            "thumb" => { r.headers_mut().insert(header::CONTENT_TYPE, HeaderValue::from_static("image/jpeg")); r.headers_mut().insert(header::CACHE_CONTROL, HeaderValue::from_static("private, max-age=86400")); }
             "zip" => api::file_headers(r.headers_mut(), &format!("{}.zip", p.name.as_deref().unwrap_or("Filezy")), true),
             _ => { r.headers_mut().insert(header::CONTENT_TYPE, HeaderValue::from_static("application/json")); }
         }
@@ -281,7 +282,7 @@ async fn print_from(State(a): State<App>, Extension(c): Extension<Caller>, sid: 
     let (body, len) = if !p.local.is_empty() {
         if !a.owner { return Err(err(403, "owner_only")); }
         let (f, e) = jobs::open_local(&a.n, &p.local)?;
-        (Body::from_stream(api::read_stream(a.n.clone(), f, 0, e.size, None)), Some(e.size))
+        (Body::from_stream(api::read_stream(a.n.clone(), f, 0, e.size, None, None, false)), Some(e.size))
     } else {
         let q = Request::get(format!("/?root={}&path={}", peers::enc(&p.root), peers::enc(&p.path))).body(Body::empty()).unwrap();
         let r = call(&a, &c, sid, &p.peer, "file", q).await?;

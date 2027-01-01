@@ -11,11 +11,13 @@ use std::{collections::HashSet, path::PathBuf, time::{Duration, Instant}};
 pub enum State_ { Waiting, Accepted, Declined, Done }
 
 #[derive(Clone)]
-pub struct OFile { pub rel: String, pub size: u64, pub mtime: u64, pub got: u64, pub done: bool, pub busy: bool, pub path: PathBuf }
+pub struct OFile { pub rel: String, pub size: u64, pub mtime: u64, pub got: u64, pub done: bool, pub busy: bool, pub kept: bool, pub path: PathBuf }
 
 pub struct Offer {
     pub id: String, pub from: String, pub from_name: String, pub ip: String, pub text: String, pub files: Vec<OFile>, pub total: u64,
     pub state: State_, pub touched: Instant, pub target: Option<PathBuf>, pub dest: PathBuf, pub at: u64,
+    /// Fill up what is there instead of laying things beside it, and then leave alone what exists.
+    pub merge: bool, pub skip: bool,
 }
 
 #[derive(Deserialize)]
@@ -24,7 +26,7 @@ pub struct NewFile { pub name: String, pub size: u64, #[serde(default)] pub mtim
 #[derive(Deserialize)]
 #[serde(default)]
 #[derive(Default)]
-pub struct New { pub files: Vec<NewFile>, pub text: String, pub root: String, pub path: String }
+pub struct New { pub files: Vec<NewFile>, pub text: String, pub root: String, pub path: String, pub clash: String, pub ask: bool }
 
 pub fn view(o: &Offer) -> Value {
     let got: u64 = o.files.iter().map(|f| f.got).sum();
@@ -38,6 +40,20 @@ pub async fn create(State(n): State<N>, Extension(c): Extension<Caller>, Json(a)
         api::writable(&n, &c)?;
         match api::locate(&n, &c, &a.root, &a.path)?.0 { fsx::Loc::Disk { full, .. } if full.is_dir() => Some(full), _ => return Err(err(403, "read_only")) }
     };
+    let merge = target.is_some() && (a.ask || !a.clash.is_empty()) && a.clash != "both";
+    if let (Some(dir), true) = (&target, merge) {
+        // Filling up a folder that exists must not lead into what this device may not see.
+        let (m, c2, dir, clash) = (n.clone(), c.clone(), dir.clone(), a.clash.clone());
+        let rels: Vec<String> = a.files.iter().map(|f| f.name.clone()).collect();
+        let (root, path) = (a.root.clone(), a.path.clone());
+        let found = tokio::task::spawn_blocking(move || -> Res<(usize, Vec<String>)> {
+            let base = match api::locate(&m, &c2, &root, &path)?.0 { fsx::Loc::Disk { base, .. } => base, _ => return Err(err(403, "read_only")) };
+            let (rules, mut p, mut ok, mut v) = (api::rules(&m, &c2), jobs::Planner::merging(&dir), HashSet::new(), vec![]);
+            for r in &rels { let f = p.place(r); if !rules.reach(&base, &f, &mut ok) { return Err(err(403, "read_only")); } v.push(f); }
+            Ok(if clash.is_empty() { jobs::taken(&dir, v.into_iter()) } else { (0, vec![]) })
+        }).await.map_err(|_| err(500, "io"))??;
+        if found.0 > 0 { return Ok(Json(json!({"state": "clash", "count": found.0, "names": found.1})).into_response()); }
+    }
     let (rcv, trusted) = { let g = n.cfg.read(); (g.receive, g.trusted.iter().any(|t| t.id == c.id)) };
     // A share's own write permission already covers files put straight into it.
     if target.is_none() && rcv == Receive::Off { return Err(err(403, "receive_off")); }
@@ -45,8 +61,8 @@ pub async fn create(State(n): State<N>, Extension(c): Extension<Caller>, Json(a)
     let dest = target.clone().unwrap_or_else(|| n.download_dir());
     if let Some(free) = platform::free_space(&dest) { if total > free.saturating_sub(100 << 20) && total > 0 { return Err(err(507, "no_space")); } }
     let o = Offer {
-        id: rand_id(12), from: c.id.clone(), from_name: c.name.clone(), ip: c.ip.clone(), text: a.text, total, state: State_::Waiting, touched: Instant::now(), target, dest, at: now(),
-        files: a.files.into_iter().map(|f| OFile { rel: f.name, size: f.size, mtime: f.mtime, got: 0, done: false, busy: false, path: PathBuf::new() }).collect(),
+        id: rand_id(12), from: c.id.clone(), from_name: c.name.clone(), ip: c.ip.clone(), text: a.text, merge, skip: a.clash == "skip", total, state: State_::Waiting, touched: Instant::now(), target, dest, at: now(),
+        files: a.files.into_iter().map(|f| OFile { rel: f.name, size: f.size, mtime: f.mtime, got: 0, done: false, busy: false, kept: false, path: PathBuf::new() }).collect(),
     };
     let id = o.id.clone();
     let auto = o.target.is_some() || !o.text.is_empty() || rcv == Receive::Auto || trusted || c.kind == Kind::Owner;
@@ -78,11 +94,11 @@ pub fn decide(n: &Node, id: &str, yes: bool) -> Res<()> {
         return Ok(());
     }
     std::fs::create_dir_all(&o.dest)?;
-    let mut p = jobs::Planner::new(&o.dest);
-    for f in &mut o.files { f.path = p.place(&f.rel); }
+    let mut p = if o.merge { jobs::Planner::merging(&o.dest) } else { jobs::Planner::new(&o.dest) };
+    for f in &mut o.files { f.path = p.place(&f.rel); if o.skip && f.path.exists() { f.done = true; f.size = 0; f.kept = true; } }
     o.state = State_::Accepted;
     for f in &mut o.files {
-        if f.size == 0 { if let Some(d) = f.path.parent() { std::fs::create_dir_all(d)?; } std::fs::File::create(&f.path)?; f.done = true; }
+        if f.size == 0 && !f.kept { if let Some(d) = f.path.parent() { std::fs::create_dir_all(d)?; } std::fs::File::create(&f.path)?; f.done = true; }
     }
     finish(n, o);
     drop(m);
@@ -160,7 +176,7 @@ pub async fn upload(State(n): State<N>, Extension(c): Extension<Caller>, Path((i
     n.streams.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     let (m, id2) = (n.clone(), id.clone());
     let tick = parking_lot::Mutex::new(Instant::now());
-    let r = jobs::pump(q.into_body().into_data_stream().map(|r| r.map_err(anyhow::Error::from)), &jobs::part(&f.path), f.got, f.size, |b| {
+    let r = jobs::pump(q.into_body().into_data_stream().map(|r| r.map_err(anyhow::Error::from)), &jobs::part(&f.path), f.got, f.size, Some(&n), |b| {
         if let Some(o) = m.offers.lock().get_mut(&id2) { o.files[i].got += b; o.touched = Instant::now(); } else { return false; }
         let mut t = tick.lock();
         if t.elapsed().as_millis() > 400 { *t = Instant::now(); m.emit(json!({"t":"offers"})); }
