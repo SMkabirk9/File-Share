@@ -16,6 +16,7 @@ if (-not (Test-Path $exe)) { throw 'not installed' }
 if (-not (Test-Path "$env:ProgramFiles\Filezy\pdfium.dll")) { throw 'pdfium.dll is missing' }
 $rule = netsh advfirewall firewall show rule name=Filezy verbose | Out-String; $rule
 if ($rule -notmatch 'Filezy\.exe') { throw 'no firewall rule' }
+if (-not (Get-Printer -Name Filezy -ErrorAction SilentlyContinue)) { throw 'the Filezy printer is missing' }
 # Something colourful behind the window, so the picture shows whether it can be seen through.
 Add-Type -AssemblyName System.Drawing
 $w = New-Object Drawing.Bitmap 1920, 1080; $g = [Drawing.Graphics]::FromImage($w)
@@ -33,6 +34,9 @@ node tests/windows-app.mjs; $code = $LASTEXITCODE
 (New-Object -ComObject WScript.Shell).AppActivate('Filezy') | Out-Null; Start-Sleep 1; "Windows build $([Environment]::OSVersion.Version.Build)"
 Shot 'desktop'
 if ($code) { throw 'the window test failed' }
+node tests/windows-more.mjs; $code = $LASTEXITCODE
+(New-Object -ComObject WScript.Shell).AppActivate('Filezy') | Out-Null; Start-Sleep 2; Shot 'desktop-glass'
+if ($code) { throw 'the second window test failed' }
 # An administrator's session registers it for everybody, a normal one for that person.
 function Auto { @('HKCU:', 'HKLM:') | ForEach-Object { (Get-ItemProperty "$_\Software\Microsoft\Windows\CurrentVersion\Run" -ErrorAction SilentlyContinue).Filezy } | Where-Object { $_ } }
 "Start-up entry: $(Auto)"; if ("$(Auto)" -notmatch 'Filezy\.exe.*--hidden') { throw 'does not start with Windows' }
@@ -51,6 +55,8 @@ Get-Process Filezy -ErrorAction SilentlyContinue | Stop-Process -Force
 Run "$env:ProgramFiles\Filezy\uninstall.exe" 'Removing'; Start-Sleep 8
 if (Test-Path $exe) { throw 'not removed' }
 if (Auto) { throw 'the start-up entry stayed' }
+if (Get-Printer -Name Filezy -ErrorAction SilentlyContinue) { throw 'the printer stayed' }
+if (Test-Path -LiteralPath 'HKCU:\Software\Classes\*\shell\Filezy') { throw 'the right-click line stayed' }
 if ((netsh advfirewall firewall show rule name=Filezy | Out-String) -match 'Rule Name') { throw 'the firewall rule stayed' }
 'WINDOWS INSTALL OK'
 } finally { Get-Process Filezy, filezy-headless -ErrorAction SilentlyContinue | Stop-Process -Force }

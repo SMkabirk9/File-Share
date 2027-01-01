@@ -25,6 +25,7 @@ jobs:
         run: sudo tests/discovery.sh 10
       - run: npm i --no-save playwright@1 && npx playwright install --with-deps chromium && sudo apt-get install -y ffmpeg
       - run: SHOTS=shots node tests/ui.mjs
+      - run: SHOTS=shots node tests/ui-more.mjs
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: screens, path: shots, if-no-files-found: ignore }
@@ -51,7 +52,7 @@ jobs:
       - name: Build the installer
         run: cd desktop; npm ci; npx tauri build
       - name: Install, start, use and remove
-        timeout-minutes: 8
+        timeout-minutes: 14
         run: |
           npm i --no-save playwright@1
           ./tests/windows-install.ps1

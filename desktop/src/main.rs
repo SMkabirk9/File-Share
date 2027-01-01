@@ -3,6 +3,8 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 #[cfg(windows)]
 mod clip;
+#[cfg(windows)]
+mod win;
 use filezy_core::{discovery, Native, Options, N, PORT, WEB_PORT};
 use std::sync::{atomic::{AtomicBool, Ordering}, Arc, OnceLock};
 use tauri::{menu::{CheckMenuItem, Menu, MenuItem}, tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent}, webview::NewWindowResponse, AppHandle, DragDropEvent, Manager, RunEvent, WebviewUrl, WebviewWindowBuilder, WindowEvent};
@@ -28,7 +30,12 @@ impl Native for Shell {
     fn copy(&self, c: Arc<filezy_core::clip::Clip>) -> bool { clip::put(c) }
     #[cfg(windows)]
     fn copied(&self) -> Vec<String> { clip::take() }
+    fn launch(&self, p: &str) -> bool { self.0.opener().open_path(p, None::<&str>).is_ok() }
+    #[cfg(windows)]
+    fn printer(&self, add: bool) -> Option<bool> { Some(win::has_printer() || add && win::add_printer()) }
     fn changed(&self, c: &filezy_core::config::Config) {
+        #[cfg(windows)]
+        { static LANG: std::sync::Mutex<String> = std::sync::Mutex::new(String::new()); let mut l = LANG.lock().unwrap(); if *l != c.lang { *l = c.lang.clone(); win::menu(label(&c.lang)); } }
         if let Some(i) = SHARING.get() { let _ = i.set_checked(c.sharing); }
         if let Some(w) = self.0.get_webview_window("main") { let _ = w.set_theme(frame(&c.theme)); }
     }
@@ -45,6 +52,33 @@ fn see_through() -> bool {
     { let v = windows_version::OsVersion::current(); v.major > 10 || v.build >= 22621 }
     #[cfg(not(windows))]
     false
+}
+
+#[cfg(windows)]
+fn label(lang: &str) -> &'static str { if lang == "en" { "Send with Filezy" } else { "Filezy দিয়ে পাঠান" } }
+
+/// Windows does not let a program push itself forward, except for a moment like this.
+fn front(app: &AppHandle) {
+    show(app);
+    if let Some(w) = app.get_webview_window("main") { let _ = w.set_always_on_top(true); let _ = w.set_focus(); let _ = w.set_always_on_top(false); }
+}
+
+/// Explorer starts this program once for every selected file. They are put together before anything is asked.
+fn sent(app: &AppHandle, args: &[String]) -> bool {
+    static WAIT: std::sync::Mutex<(Vec<String>, u64)> = std::sync::Mutex::new((vec![], 0));
+    let Some(i) = args.iter().position(|a| a == "--send") else { return false };
+    let v: Vec<String> = args[i + 1..].iter().filter(|p| std::path::Path::new(p).exists()).cloned().collect();
+    if v.is_empty() { return false; }
+    let mine = { let mut w = WAIT.lock().unwrap(); for p in v { if !w.0.contains(&p) { w.0.push(p); } } w.1 += 1; w.1 };
+    let app = app.clone();
+    std::thread::spawn(move || {
+        std::thread::sleep(std::time::Duration::from_millis(600));
+        let items = { let mut w = WAIT.lock().unwrap(); if w.1 != mine { return; } std::mem::take(&mut w.0) };
+        if let Some(n) = NODE.get() { n.hand_over(items, "", "send"); }
+        let a = app.clone();
+        let _ = app.run_on_main_thread(move || front(&a));
+    });
+    true
 }
 
 fn show(app: &AppHandle) {
@@ -82,7 +116,7 @@ fn show(app: &AppHandle) {
 
 fn main() {
     let app = tauri::Builder::default()
-        .plugin(tauri_plugin_single_instance::init(|app, _, _| show(app)))
+        .plugin(tauri_plugin_single_instance::init(|app, args, _| if !sent(app, &args) { show(app) }))
         .plugin(tauri_plugin_autostart::init(tauri_plugin_autostart::MacosLauncher::LaunchAgent, Some(vec!["--hidden"])))
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_notification::init())
@@ -116,7 +150,20 @@ fn main() {
                 })
                 .on_tray_icon_event(|t, e| if let TrayIconEvent::Click { button: MouseButton::Left, button_state: MouseButtonState::Up, .. } = e { show(t.app_handle()) })
                 .build(app)?;
-            if !std::env::args().any(|a| a == "--hidden") || first { show(&h); }
+            #[cfg(windows)]
+            {
+                let c = node.cfg.read().clone();
+                Shell(h.clone()).changed(&c);
+                let (a, m) = (h.clone(), node.clone());
+                win::watch(node.clone(), move |f, title| {
+                    let name = if title.is_empty() { t("প্রিন্ট করা কাগজ", "Printed document").to_string() } else { title };
+                    m.hand_over(vec![f.display().to_string()], &format!("{name}.pdf"), "print");
+                    let b = a.clone();
+                    let _ = a.run_on_main_thread(move || front(&b));
+                });
+            }
+            let args: Vec<String> = std::env::args().collect();
+            if !sent(&h, &args) && (first || !args.iter().any(|a| a == "--hidden")) { show(&h); }
 
             // With the window closed, a request still has to reach the person.
             let mut ev = node.events.subscribe();
@@ -151,7 +198,7 @@ fn main() {
             }
             WindowEvent::DragDrop(DragDropEvent::Enter { paths, .. }) => if let Some(n) = NODE.get() { n.hovering(paths.len()); },
             WindowEvent::DragDrop(DragDropEvent::Leave) => if let Some(n) = NODE.get() { n.hovering(0); },
-            WindowEvent::DragDrop(DragDropEvent::Drop { paths, .. }) => if let Some(n) = NODE.get() { n.hovering(0); n.hand_over(paths.iter().map(|p| p.display().to_string()).collect(), ""); },
+            WindowEvent::DragDrop(DragDropEvent::Drop { paths, .. }) => if let Some(n) = NODE.get() { n.hovering(0); n.hand_over(paths.iter().map(|p| p.display().to_string()).collect(), "", ""); },
             _ => {}
         })
         .build(tauri::generate_context!())

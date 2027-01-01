@@ -53,6 +53,7 @@
     const v = s.drop
     if (!v || !s.me || s.st?.mode === 'unset') return
     s.drop = null
+    if (v.how === 'print') { s.dlg = { k: 'print', src: { local: v.items[0], name: v.text } }; return }
     if (v.items.length && v.how !== 'send' && page === 'd' && dev(s.route[1])) {
       const p = dev(s.route[1])
       send(p.id, v.items, p.write && s.route[2] ? { root: s.route[2], path: s.route[3] || '' } : {})

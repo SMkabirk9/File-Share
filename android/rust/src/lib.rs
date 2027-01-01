@@ -74,5 +74,5 @@ pub extern "system" fn Java_com_filezy_app_Engine_give(mut e: JNIEnv, _: JClass,
     let mut v = vec![];
     for i in 0..e.get_array_length(&items).unwrap_or(0) { if let Ok(o) = e.get_object_array_element(&items, i) { v.push(s(&mut e, &JString::from(o))); } }
     let t = s(&mut e, &text);
-    if let Some((_, n)) = ON.get() { n.hand_over(v, &t); }
+    if let Some((_, n)) = ON.get() { n.hand_over(v, &t, ""); }
 }

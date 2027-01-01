@@ -18,6 +18,7 @@ pub fn router(n: N) -> Router {
         .route("/local/usb", post(usb))
         .route("/local/people", post(people))
         .route("/local/printers", get(|| async { Json(tokio::task::spawn_blocking(print::installed).await.unwrap_or_default()) }))
+        .route("/local/printer", get(|n: State<N>| own_printer(n, false)).post(|n: State<N>| own_printer(n, true)))
         .route("/local/prints", get(|State(n): State<N>| async move { let mut v: Vec<_> = n.prints.lock().values().cloned().collect(); v.sort_by_key(|j| std::cmp::Reverse(j.at)); Json(v) }))
         .route("/local/jobs", get(|State(n): State<N>| async move { Json(jobs::list(&n)) }))
         .route("/local/jobs/clear", post(|State(n): State<N>| async move { jobs::clear_done(&n); Json(json!({"ok": true})) }))
@@ -340,6 +341,11 @@ async fn check(State(n): State<N>) -> Json<Value> {
     Json(json!({"profile": prof, "ips": discovery::my_ips(), "peers": n.peers.read().len(), "url": n.web_url()}))
 }
 
+
+async fn own_printer(State(n): State<N>, add: bool) -> Json<Value> {
+    let v = match n.native.clone() { Some(x) => tokio::task::spawn_blocking(move || x.printer(add)).await.unwrap_or(None), None => None };
+    Json(json!({"can": v.is_some(), "on": v.unwrap_or(false)}))
+}
 
 #[derive(Deserialize)]
 struct Pick { kind: String }

@@ -53,6 +53,8 @@ pub trait Native: Send + Sync {
     fn copied(&self) -> Vec<String> { vec![] }
     /// Open a copied file. False when this system has no own way to do it.
     fn open(&self, _path: &str) -> bool { false }
+    /// Filezy's own printer, for the print menus of other programs: whether it is there, after adding it if asked. None where there can be none.
+    fn printer(&self, _add: bool) -> Option<bool> { None }
     /// Show a file in the program that this system uses for its kind.
     fn launch(&self, path: &str) -> bool { self.open(path) }
 }
@@ -151,8 +153,9 @@ impl Node {
         discovery::my_ips().first().map(|ip| format!("http://{}:{}", ip, self.web_port.load(Ordering::Relaxed)))
     }
     /// Files or a text that another program handed over. Kept until the window is there to ask where to send them.
-    pub fn hand_over(&self, items: Vec<String>, text: &str) {
-        let v = json!({"t": "dropped", "items": items, "text": text});
+    /// `how` is "send" when it was chosen to send, "print" for something to be printed (`text` is then its name), or empty to ask.
+    pub fn hand_over(&self, items: Vec<String>, text: &str, how: &str) {
+        let v = json!({"t": "dropped", "items": items, "text": text, "how": how});
         if self.windows.load(Ordering::Relaxed) > 0 { self.emit(v); } else { *self.dropped.lock() = v; }
     }
     /// Something is held above the window.

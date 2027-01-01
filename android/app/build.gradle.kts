@@ -2,7 +2,7 @@ plugins { id("com.android.application"); id("org.jetbrains.kotlin.android") }
 android {
     namespace = "com.filezy.app"
     compileSdk = 36
-    defaultConfig { applicationId = "com.filezy.app"; minSdk = 26; targetSdk = 36; versionCode = 1; versionName = "1.0.0"
+    defaultConfig { applicationId = "com.filezy.app"; minSdk = 26; targetSdk = 36; versionCode = 2; versionName = "1.1.0"
         // The emulator used by the tests is x86; real phones are arm.
         ndk { abiFilters += (System.getenv("FILEZY_ABI") ?: "arm64-v8a,armeabi-v7a").split(",") } }
     packaging { jniLibs { useLegacyPackaging = true } }

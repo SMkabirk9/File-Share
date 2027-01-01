@@ -1,1 +1,1 @@
-{ "bundle": { "resources": { "pdfium/pdfium.dll": "pdfium.dll", "pdfium/LICENSE": "pdfium-LICENSE.txt" } } }
+{ "bundle": { "resources": { "pdfium/pdfium.dll": "pdfium.dll", "pdfium/LICENSE": "pdfium-LICENSE.txt", "printer.ps1": "printer.ps1" } } }

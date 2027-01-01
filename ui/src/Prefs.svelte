@@ -1,5 +1,5 @@
 <script>
-  import { s, t, n, set, api, tell, pick } from './store.svelte.js'
+  import { s, t, n, set, api, tell, pick, fail } from './store.svelte.js'
   import Switch from './Switch.svelte'
   const st = $derived(s.st), owner = $derived(s.me.owner)
   let name = $state('')
@@ -10,6 +10,9 @@
   const may = (id) => { const r = st.rights.find((x) => x.id === id); return r ? (r.write ? 'w' : 'r') : '' }
   const right = (id, name, v) => tell(api('/local/right', { id, name, write: v === '' ? null : v === 'w' }))
   const gone = $derived(owner ? st.rights.filter((r) => !known(r.id)) : [])
+  let own = $state(null), adding = $state(false)
+  if (s.me.owner && !s.st.phone) api('/local/printer').then((v) => (own = v), () => {})
+  async function addPrinter() { adding = true; try { own = await api('/local/printer', {}) } catch (e) { fail(e) } adding = false }
   const MB = 1048576
   const known = (id) => s.peers.find((p) => p.id === id)
   const person = (id, name, what) => tell(api('/local/people', { id, name, what }))
@@ -27,6 +30,7 @@
       <Switch label={t('ফোন ও ব্রাউজার দিয়ে ঢোকা', 'Access from phone browsers')} note={t('বন্ধ করলে শুধু Filezy ইনস্টল করা ডিভাইস ঢুকতে পারবে।', 'When off, only devices with Filezy installed can connect.')} on={st.allow_browser} change={(v) => set({ allow_browser: v })} />
       <div><label class="q"><span>{t('কপির সর্বোচ্চ গতি', 'Highest copy speed')}</span><select class="field" value={String(st.limit)} onchange={(e) => set({ limit: Number(e.target.value) })}><option value="0">{t('কোনো সীমা নেই, যত দ্রুত সম্ভব', 'No limit, as fast as possible')}</option>{#each [1, 2, 5, 10, 20, 50] as x (x)}<option value={String(x * MB)}>{t(`সেকেন্ডে ${n(x)} MB`, `${x} MB a second`)}</option>{/each}</select></label><p class="small dim">{t('বড় কপি চলার সময় ইন্টারনেট বা অন্য কাজ ধীর হয়ে গেলে সীমা দিন। আসা ও যাওয়া দুটোতেই লাগে।', 'Set one if big copies slow down the internet or other work. It counts for both directions.')}</p></div>
       {#if !st.phone}<Switch label={t('পিসি চালু হলে Filezy-ও চালু হবে', 'Start Filezy with the PC')} note={t('ব্যাকগ্রাউন্ডে থাকে, তাই অন্যরা সব সময় এই পিসি দেখতে পায়।', 'Runs in the background so others can always see this PC.')} on={st.autostart} change={(v) => set({ autostart: v })} />{/if}
+      {#if own?.can}<div class="row wrap"><div class="grow"><div>{t('যেকোনো প্রোগ্রাম থেকে প্রিন্ট', 'Print from any program')}</div><div class="small dim">{t('Word, Chrome বা অন্য যেকোনো প্রোগ্রামের প্রিন্ট তালিকায় “Filezy” বেছে নিন। তারপর নেটওয়ার্কের কোন প্রিন্টারে ছাপবে, Filezy জিজ্ঞেস করবে।', 'Choose “Filezy” in the print list of Word, Chrome or any other program. Filezy then asks which printer of the network to use.')}</div></div>{#if own.on}<span class="small">{t('চালু আছে', 'On')}</span>{:else}<button class="btn" disabled={adding} onclick={addPrinter}>{adding ? t('যোগ হচ্ছে…', 'Adding…') : t('প্রিন্টার যোগ করুন', 'Add the printer')}</button>{/if}</div>{/if}
       <Switch label={t('নতুন সংস্করণ এলে জানাবে', 'Tell me about new versions')} note={t('দিনে একবার GitHub-এ দেখে। নিজে থেকে কিছু নামায় না, আপনার কোনো তথ্যও পাঠায় না।', 'Looks at GitHub once a day. It downloads nothing by itself and sends nothing about you.')} on={st.updates} change={(v) => set({ updates: v })} />
     {/if}
   </div></section>

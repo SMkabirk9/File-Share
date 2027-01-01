@@ -49,7 +49,7 @@ pub fn pages(spec: &str, count: usize) -> Vec<usize> {
 pub async fn shared(State(n): State<N>) -> Res {
     let on = n.cfg.read().printers.clone();
     if on.is_empty() { return Ok(Json(json!([])).into_response()); }
-    let v = tokio::task::spawn_blocking(sys::list).await.map_err(|_| err(500, "io"))?;
+    let v = tokio::task::spawn_blocking(installed).await.map_err(|_| err(500, "io"))?;
     Ok(Json(v.into_iter().filter(|p| on.contains(&p.name)).collect::<Vec<_>>()).into_response())
 }
 
@@ -170,7 +170,8 @@ pub async fn cancel(State(n): State<N>, Extension(c): Extension<Caller>, P(id): 
     Ok(Json(json!({"ok": true})).into_response())
 }
 
-pub fn installed() -> Vec<Printer> { sys::list() }
+/// Filezy's own printer only leads to the others, so it is never one of them.
+pub fn installed() -> Vec<Printer> { let mut v = sys::list(); v.retain(|p| p.name != "Filezy"); v }
 
 /// A picture, upright, with its transparent parts white, as rows of blue-green-red.
 #[cfg_attr(not(windows), allow(dead_code))]

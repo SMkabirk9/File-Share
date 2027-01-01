@@ -92,3 +92,44 @@ impl Read for Reader {
         Ok(k)
     }
 }
+
+/// The title inside a PDF, or nothing. Programs put the document's name there when they print.
+pub fn pdf_title(b: &[u8]) -> String {
+    let Some(i) = b.windows(6).rposition(|w| w == b"/Title") else { return String::new() };
+    let mut r = b[i + 6..].iter().copied().skip_while(|c| c.is_ascii_whitespace()).take(2000);
+    let mut v = vec![];
+    match r.next() {
+        Some(b'(') => {
+            let mut deep = 0;
+            while let Some(c) = r.next() {
+                match c {
+                    b'\\' => match r.next() {
+                        Some(b'n') => v.push(b'\n'), Some(b'r') => v.push(b'\r'), Some(b't') => v.push(b'\t'), Some(b'b') => v.push(8), Some(b'f') => v.push(12),
+                        Some(d @ b'0'..=b'7') => { let mut x = (d - b'0') as u32; for _ in 0..2 { match r.clone().next() { Some(d @ b'0'..=b'7') => { x = x * 8 + (d - b'0') as u32; r.next(); } _ => break } } v.push(x as u8); }
+                        Some(c) => v.push(c), None => break,
+                    },
+                    b'(' => { deep += 1; v.push(c); }
+                    b')' => { if deep == 0 { break; } deep -= 1; v.push(c); }
+                    _ => v.push(c),
+                }
+            }
+        }
+        Some(b'<') => { let h: Vec<u8> = r.take_while(|c| *c != b'>').filter(u8::is_ascii_hexdigit).collect(); v = hex::decode(&h[..h.len() & !1]).unwrap_or_default(); }
+        _ => {}
+    }
+    let s = if v.starts_with(&[0xfe, 0xff]) { String::from_utf16_lossy(&v[2..].chunks_exact(2).map(|c| u16::from_be_bytes([c[0], c[1]])).collect::<Vec<_>>()) } else { String::from_utf8(v).unwrap_or_else(|e| e.into_bytes().iter().map(|c| *c as char).collect()) };
+    s.chars().filter(|c| !c.is_control() && !r#"\/:*?"<>|"#.contains(*c)).take(100).collect::<String>().trim().to_string()
+}
+
+#[cfg(test)]
+mod title_tests {
+    #[test]
+    fn titles() {
+        let f = |s: &[u8]| super::pdf_title(s);
+        assert_eq!(f(b"<< /Title (Report \\(1\\) a(b).docx) >>"), "Report (1) a(b).docx");
+        assert_eq!(f(b"<</Title <FEFF099500200041>>>"), "\u{995} A");
+        assert_eq!(f(b"/Title (\\376\\377\\000A\\000B)"), "AB");
+        assert_eq!(f(b"nothing"), "");
+        assert_eq!(f(b"/Title (never ends"), "never ends");
+    }
+}
