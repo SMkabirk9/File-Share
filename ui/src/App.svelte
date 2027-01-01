@@ -138,5 +138,7 @@
   .toast.badt { background: #7d1a14 }
   .act { color: #ffd277; font-weight: 600; padding: 6px 8px; white-space: nowrap } .tx { padding: 8px; opacity: .8 }
   @keyframes up { from { transform: translateY(12px); opacity: 0 } }
-  @media (max-width: 760px) { .toasts { right: 12px; bottom: calc(80px + env(safe-area-inset-bottom)) } }
+  @media (max-width: 760px) { .toasts { right: 12px; bottom: calc(80px + env(safe-area-inset-bottom)) }
+    /* A question opens from the bottom of a phone's screen; notes must not cover its words. */
+    :global(body:has([role='dialog'])) .toasts { top: calc(12px + env(safe-area-inset-top)); bottom: auto } }
 </style>

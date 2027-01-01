@@ -31,7 +31,7 @@ try {
   // The PC sends; the phone is asked.
   const r = await PC.know({ port: 48800 }); assert(r.id, JSON.stringify(r)); const phone = r.id
   assert.deepEqual(await PC.call(`/x/p/${phone}/roots`), [])
-  await PC.call('/local/send', { peer: phone, items: [join(PC.home, 'ভাগ/নোট.txt')] }); await p.getByRole('dialog').getByText('১টি ফাইল').waitFor(); cap('6-asked'); await p.getByRole('dialog').getByRole('button', { name: 'গ্রহণ করুন' }).click()
+  await PC.call('/local/send', { peer: phone, items: [join(PC.home, 'ভাগ/নোট.txt')] }); await p.getByRole('dialog').getByText('১টি ফাইল').waitFor(); await nap(600); cap('6-asked'); assert(await p.evaluate(() => { const d = document.querySelector('[role=dialog]').getBoundingClientRect(); return [...document.querySelectorAll('.toast')].every((x) => x.getBoundingClientRect().bottom <= d.top) }), 'a note covers the question'); await p.getByRole('dialog').getByRole('button', { name: 'গ্রহণ করুন' }).click()
   await until(() => sh('cat "/sdcard/Download/Filezy/নোট.txt" 2>/dev/null || true') === 'হ্যালো', 'the sent file'); console.log('send to phone OK')
   // Share a file and a folder with the system's own choosers.
   sh('mkdir -p /sdcard/Pictures/Holiday/Day1 && echo one > /sdcard/Pictures/Holiday/Day1/one.txt && echo two > /sdcard/Pictures/Holiday/two.txt'); sh('content call --uri content://media --method scan_volume --arg external_primary || true')
