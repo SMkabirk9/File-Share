@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="send">Filezy দিয়ে পাঠান</string>
+    <string name="running">Filezy চালু আছে</string>
+    <string name="running_text">আপনি যা শেয়ার করেছেন, অন্য ডিভাইস তা দেখতে পাচ্ছে</string>
+    <string name="stop">বন্ধ করুন</string>
+    <string name="ch_run">Filezy চালু থাকার সময়</string>
+    <string name="ch_ask">ফাইল ও লেখা এলে</string>
+    <string name="wants">%1$s ফাইল পাঠাতে চায়</string>
+    <string name="wrote">%1$s একটি লেখা পাঠিয়েছে</string>
+    <string name="came">%1$s থেকে ফাইল এসেছে</string>
+    <string name="copied">“%1$s” কপি হয়েছে</string>
+    <string name="noapp">এই ফোনের কোনো অ্যাপ ফাইলটি খুলতে পারে না</string>
+    <string name="failed">Filezy চালু করা যায়নি</string>
+</resources>

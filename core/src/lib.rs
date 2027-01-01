@@ -1,0 +1,204 @@
+//! Filezy: share files and printers between the devices of one local network.
+#![allow(deprecated)]
+pub mod api;
+pub mod config;
+pub mod discovery;
+pub mod fsx;
+pub mod jobs;
+pub mod local;
+pub mod offers;
+pub mod peers;
+pub mod platform;
+pub mod print;
+pub mod server;
+pub mod tls;
+
+use config::*;
+use parking_lot::{Mutex, RwLock};
+use serde::{Deserialize, Serialize};
+use serde_json::{json, Value};
+use std::{collections::{HashMap, VecDeque}, path::PathBuf, sync::{atomic::{AtomicU64, Ordering}, Arc}, time::Instant};
+use tokio::sync::broadcast;
+
+pub const VERSION: &str = env!("CARGO_PKG_VERSION");
+pub const PORT: u16 = 47800;
+pub const WEB_PORT: u16 = 47801;
+
+#[derive(Clone, Serialize, Deserialize)]
+pub struct LogRow { pub t: u64, pub who: String, pub what: String, pub item: String }
+
+pub struct Guest { pub tokens: HashMap<String, String>, pub seen: Instant }
+
+#[derive(Default)]
+pub struct Fails { pub n: u32, pub until: Option<Instant>, pub rounds: u32 }
+
+/// What only the surrounding app can do: system dialogs, notifications, start with the system.
+pub trait Native: Send + Sync {
+    /// "files" and "folder" are to be shared, "send" and "sendfolder" are read once. Blocks until the person has chosen; empty when they close the dialog.
+    fn pick(&self, kind: &str) -> Vec<String>;
+    fn autostart(&self, _on: bool) {}
+    /// Open a copied file. False when this system has no own way to do it.
+    fn open(&self, _path: &str) -> bool { false }
+}
+
+pub struct Options {
+    pub dir: PathBuf,
+    pub port: u16,
+    pub web_port: u16,
+    pub external: Option<Arc<dyn fsx::External>>,
+    pub native: Option<Arc<dyn Native>>,
+    pub discover: bool,
+    /// A fixed name for the first start, used when the system name is not useful.
+    pub name: Option<String>,
+}
+
+pub struct Node {
+    pub dir: PathBuf,
+    pub ident: tls::Identity,
+    pub cfg: RwLock<Config>,
+    pub rev: AtomicU64,
+    pub events: broadcast::Sender<Value>,
+    pub peers: RwLock<HashMap<String, peers::Peer>>,
+    pub clients: Mutex<HashMap<String, reqwest::Client>>,
+    pub ext: Option<Arc<dyn fsx::External>>,
+    pub native: Option<Arc<dyn Native>>,
+    pub offers: Mutex<HashMap<String, offers::Offer>>,
+    pub jobs: jobs::Jobs,
+    pub prints: Mutex<HashMap<String, print::Job>>,
+    pub print_lock: tokio::sync::Mutex<()>,
+    pub log: Mutex<VecDeque<LogRow>>,
+    pub guests: Mutex<HashMap<String, Guest>>,
+    pub fails: Mutex<HashMap<String, Fails>>,
+    pub owner_token: String,
+    pub port: AtomicU64,
+    pub web_port: AtomicU64,
+    pub owner_port: AtomicU64,
+    pub streams: AtomicU64,
+    pub usb_seen: Mutex<Vec<String>>,
+    pub poke: tokio::sync::Notify,
+    pub dropped: Mutex<Value>,
+    /// How many interface windows are listening.
+    pub windows: AtomicU64,
+}
+
+pub type N = Arc<Node>;
+
+impl Node {
+    pub fn phone(&self) -> bool { cfg!(target_os = "android") || self.ext.is_some() }
+    pub fn emit(&self, v: Value) { let _ = self.events.send(v); }
+    /// Change settings, save them, and tell the window and the other devices.
+    pub fn update<R>(&self, f: impl FnOnce(&mut Config) -> R) -> R {
+        let r = {
+            let mut c = self.cfg.write();
+            let r = f(&mut c);
+            if let Err(e) = c.save(&self.dir) { eprintln!("settings not saved: {e}"); }
+            r
+        };
+        self.rev.fetch_add(1, Ordering::Relaxed);
+        self.poke.notify_waiters();
+        self.emit(json!({"t":"settings"}));
+        r
+    }
+    pub fn rules(&self) -> fsx::Rules {
+        fsx::Rules { show_hidden: self.cfg.read().show_hidden, private: vec![std::fs::canonicalize(&self.dir).unwrap_or(self.dir.clone())] }
+    }
+    pub fn note(&self, who: &str, what: &str, item: &str) {
+        let row = LogRow { t: now(), who: who.into(), what: what.into(), item: item.into() };
+        let mut l = self.log.lock();
+        // Reading one folder of many files should be one line, not hundreds.
+        if let Some(last) = l.front() { if last.who == row.who && last.what == row.what && last.item == row.item && row.t < last.t + 60 { return; } }
+        l.push_front(row);
+        l.truncate(500);
+        let _ = write_atomic(&self.dir.join("activity.json"), &serde_json::to_vec(&*l).unwrap());
+        drop(l);
+        self.emit(json!({"t":"log"}));
+    }
+    pub fn download_dir(&self) -> PathBuf {
+        let d = self.cfg.read().download_dir.clone();
+        if d.is_empty() { platform::downloads() } else { d.into() }
+    }
+    pub fn owner_url(&self) -> String { format!("http://127.0.0.1:{}/?k={}", self.owner_port.load(Ordering::Relaxed), self.owner_token) }
+    pub fn web_url(&self) -> Option<String> {
+        discovery::my_ips().first().map(|ip| format!("http://{}:{}", ip, self.web_port.load(Ordering::Relaxed)))
+    }
+    /// Files or a text that another program handed over. Kept until the window is there to ask where to send them.
+    pub fn hand_over(&self, items: Vec<String>, text: &str) {
+        let v = json!({"t": "dropped", "items": items, "text": text});
+        if self.windows.load(Ordering::Relaxed) > 0 { self.emit(v); } else { *self.dropped.lock() = v; }
+    }
+    pub fn busy(&self) -> bool { self.streams.load(Ordering::Relaxed) > 0 || self.jobs.active() > 0 }
+}
+
+pub async fn start(o: Options) -> anyhow::Result<N> {
+    std::fs::create_dir_all(&o.dir)?;
+    let ident = tls::Identity::load_or_create(&o.dir)?;
+    let mut cfg = Config::load(&o.dir);
+    if cfg.name.is_empty() { cfg.name = o.name.clone().unwrap_or_else(platform::hostname); }
+    cfg.sessions.retain(|s| s.until > now());
+    cfg.save(&o.dir)?;
+    let log = std::fs::read(o.dir.join("activity.json")).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
+    let node = Arc::new(Node {
+        jobs: jobs::Jobs::load(&o.dir), dir: o.dir, ident, cfg: RwLock::new(cfg), rev: AtomicU64::new(now()), events: broadcast::channel(256).0,
+        peers: Default::default(), clients: Default::default(), ext: o.external, native: o.native, offers: Default::default(), prints: Default::default(),
+        print_lock: Default::default(), log: Mutex::new(log), guests: Default::default(), fails: Default::default(), owner_token: rand_id(24),
+        port: AtomicU64::new(0), web_port: AtomicU64::new(0), owner_port: AtomicU64::new(0), streams: AtomicU64::new(0),
+        usb_seen: Mutex::new(platform::drives().into_iter().filter(|d| d.usb).map(|d| d.serial).collect()), poke: Default::default(), dropped: Default::default(), windows: Default::default(),
+    });
+    server::listen(node.clone(), o.port, o.web_port).await?;
+    discovery::run(node.clone(), o.discover).await;
+    jobs::resume_all(&node);
+    housekeeping(node.clone());
+    Ok(node)
+}
+
+fn housekeeping(node: N) {
+    let n = node.clone();
+    tokio::spawn(async move {
+        let mut t = tokio::time::interval(std::time::Duration::from_secs(3));
+        let mut mark = platform::drive_mark();
+        loop {
+            t.tick().await;
+            let now = platform::drive_mark();
+            if now != mark {
+                mark = now;
+                // A drive that was just plugged in needs a moment before it answers.
+                tokio::time::sleep(std::time::Duration::from_secs(1)).await;
+                let m = n.clone();
+                let _ = tokio::task::spawn_blocking(move || usb_watch(&m)).await;
+            }
+            offers::expire(&n);
+            n.guests.lock().retain(|_, g| g.seen.elapsed().as_secs() < 86400 * 7);
+        }
+    });
+    // The keep-awake flag belongs to the thread that set it, so one thread owns it.
+    let w = Arc::downgrade(&node);
+    std::thread::spawn(move || {
+        let mut on = false;
+        while let Some(n) = w.upgrade() {
+            let b = n.busy();
+            drop(n);
+            if b != on { platform::stay_awake(b); on = b; }
+            std::thread::sleep(std::time::Duration::from_secs(2));
+        }
+    });
+}
+
+fn usb_watch(n: &Node) {
+    let now: Vec<_> = platform::drives().into_iter().filter(|d| d.usb).collect();
+    let ids: Vec<String> = now.iter().map(|d| d.serial.clone()).collect();
+    let mut seen = n.usb_seen.lock();
+    if *seen == ids { return; }
+    let fresh: Vec<_> = now.iter().filter(|d| !seen.contains(&d.serial)).cloned().collect();
+    *seen = ids;
+    drop(seen);
+    n.rev.fetch_add(1, Ordering::Relaxed);
+    n.poke.notify_waiters();
+    n.emit(json!({"t":"settings"}));
+    let c = n.cfg.read();
+    if c.mode != Mode::Limited { return; }
+    for d in fresh {
+        if !c.usb_shared.contains(&d.serial) && !c.usb_ignored.contains(&d.serial) {
+            n.emit(json!({"t":"usb","serial":d.serial,"name":d.name}));
+        }
+    }
+}

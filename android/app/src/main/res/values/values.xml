@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="pine">#0B5C4B</color>
+    <style name="App" parent="@android:style/Theme.DeviceDefault.Light"><item name="android:windowActionBar">false</item><item name="android:windowNoTitle">true</item><item name="android:colorAccent">@color/pine</item><item name="android:windowBackground">@color/pine</item></style>
+    <string name="send">Send with Filezy</string>
+    <string name="running">Filezy is on</string>
+    <string name="running_text">Other devices can see what you share</string>
+    <string name="stop">Turn off</string>
+    <string name="ch_run">While Filezy is on</string>
+    <string name="ch_ask">Files and texts</string>
+    <string name="wants">%1$s wants to send files</string>
+    <string name="wrote">%1$s sent a text</string>
+    <string name="came">Files arrived from %1$s</string>
+    <string name="copied">“%1$s” copied</string>
+    <string name="noapp">No app on this phone can open this file</string>
+    <string name="failed">Filezy could not start</string>
+</resources>

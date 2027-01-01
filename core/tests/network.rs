@@ -1,0 +1,361 @@
+//! Real devices talking over real sockets on this machine.
+#![allow(deprecated)]
+use filezy_core::{config::*, start, Options, N};
+use serde_json::{json, Value};
+use std::{path::Path, time::{Duration, Instant}};
+
+struct Dev { n: N, own: reqwest::Client, web: reqwest::Client, dir: tempfile::TempDir }
+
+fn browser() -> reqwest::Client {
+    let _ = rustls::crypto::ring::default_provider().install_default();
+    // Keeps cookies the way a browser does.
+    reqwest::Client::builder().no_proxy().cookie_store(true).timeout(Duration::from_secs(60)).build().unwrap()
+}
+
+async fn boot(dir: &Path, name: &str) -> (N, reqwest::Client) {
+    let n = start(Options { dir: dir.join("data"), port: 0, web_port: 0, external: None, native: None, discover: false, name: Some(name.into()) }).await.unwrap();
+    let own = browser();
+    let r = own.get(n.owner_url()).send().await.unwrap();
+    assert!(r.status().is_success() || r.status() == 404, "{}", r.status());
+    (n, own)
+}
+
+impl Dev {
+    async fn new(name: &str) -> Dev {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::create_dir_all(dir.path().join("in")).unwrap();
+        let (n, own) = boot(dir.path(), name).await;
+        let d = Dev { n, own, web: browser(), dir };
+        d.set(json!({"mode": "limited", "download_dir": d.dir.path().join("in")})).await;
+        d
+    }
+    fn o(&self, p: &str) -> String { format!("http://127.0.0.1:{}{p}", self.n.owner_port.load(std::sync::atomic::Ordering::Relaxed)) }
+    fn w(&self, p: &str) -> String { format!("http://127.0.0.1:{}{p}", self.n.web_port.load(std::sync::atomic::Ordering::Relaxed)) }
+    fn id(&self) -> &str { &self.n.ident.id }
+    fn path(&self, p: &str) -> std::path::PathBuf { self.dir.path().join(p) }
+    async fn get(&self, p: &str) -> (u16, Value) { let r = self.own.get(self.o(p)).send().await.unwrap(); let s = r.status().as_u16(); (s, r.json().await.unwrap_or_default()) }
+    async fn post(&self, p: &str, v: Value) -> (u16, Value) { let r = self.own.post(self.o(p)).header("x-fz", "1").json(&v).send().await.unwrap(); let s = r.status().as_u16(); (s, r.json().await.unwrap_or_default()) }
+    async fn set(&self, v: Value) { let r = self.post("/local/settings", v).await; assert_eq!(r.0, 200, "{:?}", r.1); }
+    async fn share(&self, p: &str) -> String {
+        assert_eq!(self.post("/local/share", json!({"items": [self.path(p)]})).await.0, 200);
+        self.n.cfg.read().shares.last().unwrap().id.clone()
+    }
+    async fn know(&self, d: &Dev) {
+        let a = format!("127.0.0.1:{}", d.n.port.load(std::sync::atomic::Ordering::Relaxed));
+        let r = self.post("/local/add", json!({"addr": a})).await;
+        assert_eq!(r.0, 200, "{:?}", r.1);
+    }
+    async fn wait(&self, job: &str, want: &str) -> Value {
+        let t = Instant::now();
+        loop {
+            let j = self.get("/local/jobs").await.1.as_array().unwrap().iter().find(|j| j["id"] == job).cloned().unwrap_or_default();
+            if j["state"] == want { return j; }
+            assert!(t.elapsed().as_secs() < 60, "wanted {want}, got {j}");
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+    }
+}
+
+fn blob(n: usize, seed: u64) -> Vec<u8> {
+    let mut x = seed | 1;
+    (0..n).map(|_| { x ^= x << 13; x ^= x >> 7; x ^= x << 17; x as u8 }).collect()
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn ten_devices_see_and_copy() {
+    let mut v = vec![];
+    for i in 0..10 { v.push(Dev::new(&format!("পিসি-{i}")).await); }
+    for a in &v { for b in &v { if a.id() != b.id() { a.know(b).await; } } }
+    for d in &v {
+        let p = d.get("/x/peers").await.1;
+        assert_eq!(p.as_array().unwrap().len(), 9);
+        assert!(!p.as_array().unwrap().iter().any(|p| p["id"] == d.id()));
+    }
+    for (i, d) in v.iter().enumerate() {
+        std::fs::create_dir_all(d.path("ভাগ/খালি")).unwrap();
+        std::fs::create_dir_all(d.path("ভাগ/ছবি ও গান")).unwrap();
+        std::fs::write(d.path("ভাগ/ছবি ও গান/গান #১ 100%.mp3"), blob(700_000 + i, i as u64)).unwrap();
+        std::fs::write(d.path("ভাগ/zero.txt"), "").unwrap();
+        d.share("ভাগ").await;
+    }
+    // Everyone copies from the next one at the same time.
+    let mut jobs = vec![];
+    for i in 0..10 {
+        let (a, b) = (&v[i], &v[(i + 1) % 10]);
+        let r = a.get(&format!("/x/p/{}/roots", b.id())).await.1;
+        assert_eq!(r[0]["name"], "ভাগ");
+        let j = a.post("/local/fetch", json!({"peer": b.id(), "root": r[0]["id"], "items": [""], "names": ["ভাগ"]})).await.1;
+        jobs.push(j["id"].as_str().unwrap().to_string());
+    }
+    for i in 0..10 {
+        let j = v[i].wait(&jobs[i], "done").await;
+        assert_eq!(j["got"], j["total"]);
+        assert_eq!(std::fs::read(v[i].path("in/ভাগ/ছবি ও গান/গান #১ 100%.mp3")).unwrap(), blob(700_000 + (i + 1) % 10, ((i + 1) % 10) as u64));
+        assert!(v[i].path("in/ভাগ/খালি").is_dir());
+        assert_eq!(std::fs::metadata(v[i].path("in/ভাগ/zero.txt")).unwrap().len(), 0);
+        let m = |p| std::fs::metadata(p).unwrap().modified().unwrap().duration_since(std::time::UNIX_EPOCH).unwrap().as_secs();
+        assert_eq!(m(v[i].path("in/ভাগ/zero.txt")), m(v[(i + 1) % 10].path("ভাগ/zero.txt")));
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn three_modes_and_no_way_around_them() {
+    let (a, b) = (Dev::new("A").await, Dev::new("B").await);
+    a.know(&b).await;
+    std::fs::create_dir_all(b.path("open/in")).unwrap();
+    std::fs::write(b.path("open/a.txt"), "hello").unwrap();
+    std::fs::write(b.path("secret.txt"), "secret").unwrap();
+    let root = b.share("open").await;
+    let u = |s: &str| format!("/x/p/{}/{s}", b.id());
+
+    // Limited: only the chosen folder.
+    let r = a.get(&u("roots")).await.1;
+    assert_eq!(r.as_array().unwrap().len(), 1);
+    assert_eq!(a.get(&u(&format!("list?root={root}&path="))).await.1.as_array().unwrap().len(), 2);
+    for bad in ["..%2Fsecret.txt", "in%2F..%2F..%2Fsecret.txt", "%2Fetc%2Fpasswd", "..%5Csecret.txt", "C%3A%5CWindows%5Cwin.ini"] {
+        let s = a.get(&u(&format!("file?root={root}&path={bad}"))).await.0;
+        assert!(s == 400 || s == 404, "{bad} gave {s}");
+    }
+    for id in ["home", "drive-x", ""] { assert_eq!(a.get(&u(&format!("list?root={id}&path="))).await.0, 404); }
+    // Read only until the owner allows changes.
+    for w in ["mkdir", "rename", "delete"] { assert_eq!(a.post(&u(w), json!({"root": root, "path": "a.txt", "name": "z"})).await.0, 403); }
+    b.set(json!({"allow_write": true})).await;
+    assert_eq!(a.post(&u("mkdir"), json!({"root": root, "path": "", "name": "নতুন"})).await.0, 200);
+    assert!(b.path("open/নতুন").is_dir());
+    assert_eq!(a.post(&u("rename"), json!({"root": root, "path": "a.txt", "name": "x/../b.txt"})).await.0, 200);
+    assert!(b.path("open/x_.._b.txt").exists());
+    assert_eq!(a.post(&u("rename"), json!({"root": root, "path": "x_.._b.txt", "name": "a.txt"})).await.0, 200);
+    assert_eq!(a.post(&u("rename"), json!({"root": root, "path": "", "name": "x"})).await.0, 403);
+    // A stopped share is gone at once.
+    b.own.delete(b.o("/local/share")).header("x-fz", "1").json(&json!({"id": root})).send().await.unwrap();
+    assert_eq!(a.get(&u(&format!("file?root={root}&path=a.txt"))).await.0, 404);
+
+    // Password: nothing without it, everything with it.
+    assert_eq!(b.post("/local/settings", json!({"mode": "password"})).await.0, 400);
+    assert_eq!(b.post("/local/settings", json!({"mode": "password", "password": "12"})).await.0, 400);
+    b.set(json!({"mode": "password", "password": "1234"})).await;
+    for w in ["roots", "list?root=home&path=", "search?q=a", "zip?root=home&path=", "tree?root=home&path=", "file?root=home&path=x"] { assert_eq!(a.get(&u(w)).await.0, 401, "{w}"); }
+    assert_eq!(a.post(&u("auth"), json!({"password": "0000"})).await.0, 403);
+    assert_eq!(a.post(&u("auth"), json!({"password": "1234"})).await, (200, json!({"ok": true})));
+    assert_eq!(a.get("/x/peers").await.1[0]["locked"], false);
+    assert!(a.get(&u("roots")).await.1.as_array().unwrap().iter().any(|r| r["kind"] == "home"));
+    // Filezy's own keys and settings are never handed out, even in full access.
+    assert!(!std::fs::read_to_string(b.path("data/config.json")).unwrap().contains("1234"));
+    // A new password ends old sign-ins.
+    b.set(json!({"password": "5678"})).await;
+    assert_eq!(a.get(&u("roots")).await.0, 401);
+    // Too many wrong tries stop the guessing, even with the right one.
+    for _ in 0..5 { a.post(&u("auth"), json!({"password": "no"})).await; }
+    let r = a.post(&u("auth"), json!({"password": "5678"})).await;
+    assert_eq!((r.0, r.1["error"].as_str()), (429, Some("wait")));
+
+    // Open: everything.
+    b.set(json!({"mode": "open"})).await;
+    assert!(a.get(&u("roots")).await.1.as_array().unwrap().iter().any(|r| r["kind"] == "home"));
+    // Blocked: nothing at all.
+    b.post("/local/people", json!({"id": a.id(), "name": "A", "what": "block"})).await;
+    assert_eq!(a.get(&u("roots")).await, (403, json!({"error": "blocked", "info": null})));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn own_settings_folder_stays_private() {
+    let (a, b) = (Dev::new("A").await, Dev::new("B").await);
+    a.know(&b).await;
+    b.set(json!({"show_hidden": true})).await;
+    b.post("/local/share", json!({"items": [b.dir.path()]})).await;
+    let root = b.n.cfg.read().shares[0].id.clone();
+    let l = a.get(&format!("/x/p/{}/list?root={root}&path=", b.id())).await.1;
+    let names: Vec<_> = l.as_array().unwrap().iter().map(|e| e["n"].as_str().unwrap()).collect();
+    assert_eq!(names, ["in"]);
+    assert_eq!(a.get(&format!("/x/p/{}/file?root={root}&path=data%2Fconfig.json", b.id())).await.0, 404);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn phone_browser() {
+    let (a, b) = (Dev::new("A").await, Dev::new("B").await);
+    a.know(&b).await;
+    std::fs::create_dir_all(b.path("ভিডিও/ভিতরে")).unwrap();
+    let data = blob(900_000, 5);
+    std::fs::write(b.path("ভিডিও/v.mp4"), &data).unwrap();
+    std::fs::write(b.path("ভিডিও/ভিতরে/x.html"), "<script>1</script>").unwrap();
+    let root = b.share("ভিডিও").await;
+    // The phone opens A's address and reaches B through it.
+    let me: Value = a.web.get(a.w("/x/me")).send().await.unwrap().json().await.unwrap();
+    assert_eq!(me["owner"], false);
+    let p: Value = a.web.get(a.w("/x/peers")).send().await.unwrap().json().await.unwrap();
+    assert_eq!((p[0]["here"].clone(), p[1]["id"].as_str()), (json!(true), Some(b.id())));
+    let u = |s: &str| a.w(&format!("/x/p/{}/{s}", b.id()));
+    let r = a.web.get(u(&format!("file?root={root}&path=v.mp4"))).header("range", "bytes=1000-1999").send().await.unwrap();
+    assert_eq!(r.status(), 206);
+    assert_eq!(r.headers()["content-type"], "video/mp4");
+    assert_eq!(r.bytes().await.unwrap(), data[1000..2000]);
+    let r = a.web.get(u(&format!("file?root={root}&path={}", filezy_core::peers::enc("ভিতরে/x.html")))).send().await.unwrap();
+    assert!(r.headers()["content-type"].to_str().unwrap().starts_with("text/plain"));
+    let z = a.web.get(u(&format!("zip?root={root}&path="))).send().await.unwrap().bytes().await.unwrap();
+    let mut z = zip::ZipArchive::new(std::io::Cursor::new(z)).unwrap();
+    let mut out = vec![];
+    std::io::Read::read_to_end(&mut z.by_name("ভিডিও/v.mp4").unwrap(), &mut out).unwrap();
+    assert_eq!(out, data);
+    // The owner's controls are not there for a phone.
+    assert_eq!(a.web.get(a.w("/local/state")).send().await.unwrap().status(), 404);
+    assert_eq!(browser().get(a.o("/local/state")).send().await.unwrap().status(), 401);
+    assert_eq!(a.web.get(a.w("/x/peers")).header("host", "evil.example").send().await.unwrap().status(), 403);
+    assert_eq!(a.web.post(u("auth")).json(&json!({"password": "x"})).send().await.unwrap().status(), 403);
+    // Signing in on the phone gives the phone access, not the PC in the middle.
+    b.set(json!({"mode": "password", "password": "1234"})).await;
+    assert_eq!(a.web.get(u("roots")).send().await.unwrap().status(), 401);
+    assert_eq!(a.web.post(u("auth")).header("x-fz", "1").json(&json!({"password": "1234"})).send().await.unwrap().status(), 200);
+    assert_eq!(a.web.get(u("roots")).send().await.unwrap().status(), 200);
+    assert_eq!(a.get(&format!("/x/p/{}/roots", b.id())).await.0, 401);
+    assert_eq!(browser().get(u("roots")).send().await.unwrap().status(), 401);
+    // A phone sends a photo to B. B has to say yes.
+    b.set(json!({"mode": "limited"})).await;
+    let o: Value = a.web.post(u("offer")).header("x-fz", "1").json(&json!({"files": [{"name": "ছবি.jpg", "size": 5}]})).send().await.unwrap().json().await.unwrap();
+    let id = o["id"].as_str().unwrap();
+    assert_eq!(o["state"], "waiting");
+    let put = |b: &'static str| a.web.put(u(&format!("offer/{id}/0?offset=0"))).header("x-fz", "1").body(b).send();
+    assert_eq!(put("12345").await.unwrap().status(), 403);
+    b.post(&format!("/local/offers/{id}/accept"), json!({})).await;
+    assert!(!put("123456789").await.unwrap().status().is_success());
+    let g: Value = a.web.get(u(&format!("offer/{id}"))).send().await.unwrap().json().await.unwrap();
+    let at = g["files"][0][1].as_u64().unwrap_or(0) as usize;
+    let r: Value = a.web.put(u(&format!("offer/{id}/0?offset={at}"))).header("x-fz", "1").body(&"12345"[at..]).send().await.unwrap().json().await.unwrap();
+    assert_eq!(r["done"], true);
+    assert_eq!(std::fs::read(b.path("in/ছবি.jpg")).unwrap(), b"12345");
+    a.set(json!({"allow_browser": false})).await;
+    assert_eq!(a.web.get(a.w("/x/peers")).send().await.unwrap().status(), 403);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn sending_files_and_text() {
+    let (a, b) = (Dev::new("A").await, Dev::new("B").await);
+    a.know(&b).await;
+    std::fs::create_dir_all(a.path("src/deep")).unwrap();
+    std::fs::write(a.path("src/deep/big.bin"), blob(6_000_000, 9)).unwrap();
+    std::fs::write(a.path("src/e.txt"), "").unwrap();
+    let send = json!({"peer": b.id(), "items": [a.path("src")]});
+    let j = a.post("/local/send", send.clone()).await.1["id"].as_str().unwrap().to_string();
+    a.wait(&j, "asking").await;
+    let o = b.get("/local/offers").await.1[0]["id"].as_str().unwrap().to_string();
+    b.post(&format!("/local/offers/{o}/accept"), json!({})).await;
+    a.wait(&j, "done").await;
+    assert_eq!(std::fs::read(b.path("in/src/deep/big.bin")).unwrap(), blob(6_000_000, 9));
+    assert!(b.path("in/src/e.txt").exists());
+    // Refused.
+    let j = a.post("/local/send", send.clone()).await.1["id"].as_str().unwrap().to_string();
+    a.wait(&j, "asking").await;
+    let o = b.get("/local/offers").await.1.as_array().unwrap().iter().find(|o| o["state"] == "waiting").unwrap()["id"].as_str().unwrap().to_string();
+    b.post(&format!("/local/offers/{o}/decline"), json!({})).await;
+    assert_eq!(a.wait(&j, "error").await["error"], "declined");
+    // Always allowed: a second copy gets a new name instead of overwriting.
+    b.set(json!({"receive": "auto"})).await;
+    let j = a.post("/local/send", send.clone()).await.1["id"].as_str().unwrap().to_string();
+    a.wait(&j, "done").await;
+    assert!(b.path("in/src (2)/deep/big.bin").exists());
+    assert_eq!(a.post("/local/text", json!({"peer": b.id(), "text": "https://example.com বাংলা"})).await.0, 200);
+    assert!(b.get("/local/offers").await.1.as_array().unwrap().iter().any(|o| o["text"] == "https://example.com বাংলা"));
+    b.set(json!({"receive": "off"})).await;
+    let j = a.post("/local/send", send).await.1["id"].as_str().unwrap().to_string();
+    assert_eq!(a.wait(&j, "error").await["error"], "receive_off");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn copy_continues_after_a_restart() {
+    let b = Dev::new("B").await;
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::create_dir_all(b.path("s")).unwrap();
+    let data = blob(400_000_000, 3);
+    std::fs::write(b.path("s/big.bin"), &data).unwrap();
+    let root = b.share("s").await;
+    let part = dir.path().join("in/big.bin.filezy-part");
+    let addr = format!("127.0.0.1:{}", b.n.port.load(std::sync::atomic::Ordering::Relaxed));
+    // The first program lives in its own runtime, so dropping that is like pulling the plug.
+    let (d2, id, r2) = (dir.path().to_path_buf(), b.id().to_string(), root.clone());
+    let p2 = part.clone();
+    std::thread::spawn(move || {
+        let rt = tokio::runtime::Builder::new_multi_thread().enable_all().build().unwrap();
+        rt.block_on(async {
+            let (n, own) = boot(&d2, "A").await;
+            let o = |p: &str| format!("http://127.0.0.1:{}{p}", n.owner_port.load(std::sync::atomic::Ordering::Relaxed));
+            let post = |p: &str, v: Value| own.post(o(p)).header("x-fz", "1").json(&v).send();
+            assert_eq!(post("/local/settings", json!({"download_dir": d2.join("in")})).await.unwrap().status(), 200);
+            assert_eq!(post("/local/add", json!({"addr": addr})).await.unwrap().status(), 200);
+            assert_eq!(post("/local/fetch", json!({"peer": id, "root": r2, "items": ["big.bin"], "names": ["big.bin"]})).await.unwrap().status(), 200);
+            while std::fs::metadata(&p2).map(|m| m.len()).unwrap_or(0) < 8_000_000 { tokio::time::sleep(Duration::from_millis(2)).await; }
+        });
+        rt.shutdown_timeout(Duration::from_millis(500));
+    }).join().unwrap();
+    let had = std::fs::metadata(&part).expect("stopped half way").len();
+    assert!(had >= 8_000_000 && had < data.len() as u64, "{had}");
+    let (n, own) = boot(dir.path(), "A").await;
+    let t = Instant::now();
+    while !dir.path().join("in/big.bin").exists() {
+        assert!(t.elapsed().as_secs() < 60, "{:?}", filezy_core::jobs::list(&n));
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    drop(own);
+    assert!(std::fs::read(dir.path().join("in/big.bin")).unwrap() == data);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn pause_cancel_and_missing_files() {
+    let (a, b) = (Dev::new("A").await, Dev::new("B").await);
+    a.know(&b).await;
+    std::fs::create_dir_all(b.path("s")).unwrap();
+    std::fs::write(b.path("s/big.bin"), blob(300_000_000, 3)).unwrap();
+    let root = b.share("s").await;
+    let f = json!({"peer": b.id(), "root": root, "items": [""], "names": ["s"]});
+    let j = a.post("/local/fetch", f.clone()).await.1["id"].as_str().unwrap().to_string();
+    let p = a.path("in/s/big.bin.filezy-part");
+    while !p.exists() { tokio::time::sleep(Duration::from_millis(2)).await; }
+    a.post(&format!("/local/jobs/{j}/pause"), json!({})).await;
+    a.wait(&j, "paused").await;
+    tokio::time::sleep(Duration::from_millis(400)).await;
+    let s = std::fs::metadata(&p).unwrap().len();
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    assert_eq!(s, std::fs::metadata(&p).unwrap().len());
+    a.post(&format!("/local/jobs/{j}/resume"), json!({})).await;
+    a.wait(&j, "done").await;
+    assert_eq!(std::fs::metadata(a.path("in/s/big.bin")).unwrap().len(), 300_000_000);
+    let j = a.post("/local/fetch", f).await.1["id"].as_str().unwrap().to_string();
+    let p = a.path("in/s (2)/big.bin.filezy-part");
+    while !p.exists() { tokio::time::sleep(Duration::from_millis(2)).await; }
+    a.post(&format!("/local/jobs/{j}/cancel"), json!({})).await;
+    a.wait(&j, "cancelled").await;
+    let t = Instant::now();
+    while p.exists() { assert!(t.elapsed().as_secs() < 10); tokio::time::sleep(Duration::from_millis(50)).await; }
+    let j = a.post("/local/fetch", json!({"peer": b.id(), "root": root, "items": ["gone"], "names": ["gone"]})).await.1["id"].as_str().unwrap().to_string();
+    assert_eq!(a.wait(&j, "error").await["error"], "not_found");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn many_small_files() {
+    let (a, b) = (Dev::new("A").await, Dev::new("B").await);
+    a.know(&b).await;
+    std::fs::create_dir_all(b.path("m")).unwrap();
+    for i in 0..20_000 { std::fs::write(b.path(&format!("m/{i}.txt")), i.to_string()).unwrap(); }
+    let root = b.share("m").await;
+    let t = Instant::now();
+    assert_eq!(a.get(&format!("/x/p/{}/list?root={root}&path=", b.id())).await.1.as_array().unwrap().len(), 20_000);
+    println!("list of 20000: {:?}", t.elapsed());
+    let t = Instant::now();
+    let j = a.post("/local/fetch", json!({"peer": b.id(), "root": root, "items": [""], "names": ["m"]})).await.1["id"].as_str().unwrap().to_string();
+    a.wait(&j, "done").await;
+    println!("copy of 20000: {:?}", t.elapsed());
+    assert_eq!(std::fs::read_dir(a.path("in/m")).unwrap().count(), 20_000);
+    assert_eq!(std::fs::read_to_string(a.path("in/m/19999.txt")).unwrap(), "19999");
+    let r = a.own.get(a.o(&format!("/x/p/{}/search?q=1999", b.id()))).send().await.unwrap().text().await.unwrap();
+    assert_eq!(r.lines().filter(|l| !l.is_empty()).count(), 12);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn somebody_else_at_the_same_address() {
+    // A device is its key, not its address or name.
+    let (a, b, c) = (Dev::new("A").await, Dev::new("B").await, Dev::new("B").await);
+    a.know(&b).await;
+    let ca = std::net::SocketAddr::from(([127, 0, 0, 1], c.n.port.load(std::sync::atomic::Ordering::Relaxed) as u16));
+    a.n.peers.write().get_mut(b.id()).unwrap().addr = ca;
+    a.n.clients.lock().clear();
+    assert_eq!(a.get(&format!("/x/p/{}/roots", b.id())).await.0, 503);
+    assert!(b.n.cfg.read().mode == Mode::Limited);
+}
