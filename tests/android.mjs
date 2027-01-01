@@ -16,7 +16,7 @@ let dv
 const bin = files('/tmp/fz-bin-' + process.pid, { lpstat: '#!/bin/sh\necho Office-Laser\n', lp: '#!/bin/sh\nfor f; do :; done\ncp "$f" /tmp/fz-paper.pdf\necho "$@" > /tmp/fz-paper.txt\n' }); for (const f of ['lpstat', 'lp']) chmodSync(join(bin, f), 0o755)
 const PC = await device('অফিস পিসি', { env: { PATH: bin + ':' + process.env.PATH } })
 let bad = 0
-setTimeout(() => { console.error('took too long'); try { cap('fail'); writeFileSync(`${out}/log.txt`, adb('logcat', '-d', '-t', '1500')) } catch {} process.exit(1) }, 600000).unref()
+setTimeout(() => { console.error('took too long'); try { cap('fail'); writeFileSync(`${out}/log.txt`, sh("logcat -d | grep -iE 'filezy|print|AndroidRuntime|DEBUG|ActivityTaskManager|am_crash' | tail -n 1500")) } catch {} process.exit(1) }, 600000).unref()
 try {
   files(PC.home, { 'ভাগ/ছবি.jpg': Buffer.alloc(30e6, 'photo'), 'ভাগ/নোট.txt': 'হ্যালো' }); await PC.call('/local/settings', { mode: 'limited', printers: ['Office-Laser'] }); await PC.call('/local/share', { items: [join(PC.home, 'ভাগ')] })
   adb('install', '-r', 'android/app/build/outputs/apk/debug/app-debug.apk'); sh('pm grant com.filezy.app android.permission.POST_NOTIFICATIONS')
@@ -52,7 +52,7 @@ try {
   sh('am start -a android.intent.action.SEND -t text/plain --es android.intent.extra.TEXT Salam -n com.filezy.app/.MainActivity'); await p.getByText('লেখাটি কোথায় পাঠাবেন?').waitFor(); await p.getByRole('dialog').getByText('অফিস পিসি').click(); await nap(300); cap('10-to'); await p.getByRole('dialog').getByRole('button', { name: 'পাঠান', exact: true }).click()
   await until(async () => (await PC.call('/local/offers')).some((o) => o.text === 'Salam'), 'the text'); console.log('share menu OK')
   // Another app's print menu reaches the PC's printer.
-  rmSync('/tmp/fz-paper.pdf', { force: true }); sh('am start -n com.filezy.app/.PrintTest'); await nap(5000); cap('10b-print')
+  rmSync('/tmp/fz-paper.pdf', { force: true }); console.log(sh('am start -W -n com.filezy.app/.PrintTest 2>&1')); await nap(5000); cap('10b-print')
   await tap(/Select a printer|Save as PDF/); await nap(4000); cap('10c-printers'); await tap(/All printers/, 3000).catch(() => {}); await nap(4000); cap('10d-all'); await tap(/Office-Laser/); await nap(3000); cap('10e-chosen')
   await dv.tap({ res: 'com.android.printspooler:id/print_button' }); await until(() => existsSync('/tmp/fz-paper.pdf') && read('/tmp/fz-paper.txt', 'utf8').includes('Chalan 42'), 'the paper'); cap('10f-printed'); console.log('print menu OK', read('/tmp/fz-paper.txt', 'utf8')); sh('am start -W -n com.filezy.app/.MainActivity'); await nap(1500)
   // With the app in the background others still reach it.
@@ -64,5 +64,5 @@ try {
   sh('pm uninstall com.filezy.app'); adb('install', 'android/app/build/outputs/apk/release/app-release.apk'); sh('am start -W -n com.filezy.app/.MainActivity')
   await until(async () => { try { return (await (await fetch('http://127.0.0.1:48801/x/me')).json()).phone } catch { return false } }, 'the release build'); await nap(3000); cap('12-release')
   console.log('ANDROID OK')
-} catch (e) { bad = 1; console.error(e); try { cap('fail'); writeFileSync(`${out}/log.txt`, adb('logcat', '-d', '-t', '1500')) } catch {} }
+} catch (e) { bad = 1; console.error(e); try { cap('fail'); writeFileSync(`${out}/log.txt`, sh("logcat -d | grep -iE 'filezy|print|AndroidRuntime|DEBUG|ActivityTaskManager|am_crash' | tail -n 1500")) } catch {} }
 PC.stop(); process.exit(bad)

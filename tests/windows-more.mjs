@@ -43,7 +43,7 @@ try {
 
   // Files copied in Explorer, pasted here: to be shared, after a question.
   ps(`$c = New-Object System.Collections.Specialized.StringCollection; $c.Add('${join(dst, 'খাতা')}') | Out-Null; Add-Type -AssemblyName System.Windows.Forms; [Windows.Forms.Clipboard]::SetFileDropList($c)`)
-  await to('home'); await p.locator('.card').first().waitFor(); await p.locator('body').click({ position: { x: 600, y: 700 } }); await p.keyboard.press('Control+v'); await dlg.getByText('“খাতা” শেয়ার করবেন?').waitFor(); await shot('more-2-paste-here'); await p.keyboard.press('Escape'); await dlg.waitFor({ state: 'detached' })
+  await to('home'); await p.locator('.card').first().waitFor(); await p.keyboard.press('Control+v'); await dlg.getByText('“খাতা” শেয়ার করবেন?').waitFor(); await shot('more-2-paste-here'); await p.keyboard.press('Escape'); await dlg.waitFor({ state: 'detached' })
 
   // Opened in the PC's own program, without a copy.
   await p.locator('.card .open', { hasText: 'রিসেপশন' }).click(); await p.getByRole('option').first().dblclick(); await p.getByText('লেখা.txt').dblclick(); await p.getByText('শুধু দেখা').waitFor(); await p.getByRole('button', { name: 'অন্য প্রোগ্রামে খুলুন' }).click()
