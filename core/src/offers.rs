@@ -36,7 +36,7 @@ pub async fn create(State(n): State<N>, Extension(c): Extension<Caller>, Json(a)
     if a.files.is_empty() && a.text.is_empty() || a.files.len() > 200_000 || a.text.len() > 100_000 { return Err(err(400, "bad_path")); }
     let target = if a.root.is_empty() { None } else {
         api::writable(&n, &c)?;
-        match api::locate(&n, &a.root, &a.path)?.0 { fsx::Loc::Disk { full, .. } if full.is_dir() => Some(full), _ => return Err(err(403, "read_only")) }
+        match api::locate(&n, &c, &a.root, &a.path)?.0 { fsx::Loc::Disk { full, .. } if full.is_dir() => Some(full), _ => return Err(err(403, "read_only")) }
     };
     let (rcv, trusted) = { let g = n.cfg.read(); (g.receive, g.trusted.iter().any(|t| t.id == c.id)) };
     // A share's own write permission already covers files put straight into it.
@@ -90,10 +90,18 @@ pub fn decide(n: &Node, id: &str, yes: bool) -> Res<()> {
     Ok(())
 }
 
+/// The file itself, or the folder it came in.
+pub fn top(p: &std::path::Path, dest: &std::path::Path) -> String {
+    p.strip_prefix(dest).ok().and_then(|r| r.components().next()).map(|c| dest.join(c)).unwrap_or(p.into()).display().to_string()
+}
+
 fn finish(n: &Node, o: &mut Offer) {
     if o.state == State_::Accepted && o.files.iter().all(|f| f.done) {
         o.state = State_::Done;
-        n.note(&o.from_name, "received", &if o.files.len() == 1 { o.files[0].path.file_name().unwrap_or_default().to_string_lossy().into_owned() } else { format!("{} ({})", o.files[0].rel.split('/').next().unwrap_or(""), o.files.len()) });
+        let mut tops: Vec<String> = vec![];
+        for f in &o.files { let t = top(&f.path, &o.dest); if tops.last() != Some(&t) && tops.len() < 1000 { tops.push(t); } }
+        tops.sort(); tops.dedup();
+        n.log(&o.from_name, "received", &if o.files.len() == 1 { o.files[0].path.file_name().unwrap_or_default().to_string_lossy().into_owned() } else { format!("{} ({})", o.files[0].rel.split('/').next().unwrap_or(""), o.files.len()) }, tops);
         n.emit(json!({"t":"received","offer":view(o),"path":o.files[0].path.display().to_string()}));
     }
 }

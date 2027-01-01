@@ -2,12 +2,14 @@
   import { onMount } from 'svelte'
   import { FileUp, FolderUp, MessageSquareText, Copy } from './icons.js'
   import { s, t, n, size, api, at, q, dev, why, fail, toast, set, pick, send, upload, tell, canPrint } from './store.svelte.js'
+  import Who from './Who.svelte'
   import Modal from './Modal.svelte'
   import Glyph from './Glyph.svelte'
   import Print from './Print.svelte'
   const d = $derived(s.dlg)
-  let v = $state(''), err = $state(''), busy = $state(false), text = $state(false), seen
-  $effect(() => { if (d !== seen) { seen = d; err = ''; busy = false; text = false; v = d?.k === 'rename' ? d.it.name : '' } })
+  let v = $state(''), err = $state(''), busy = $state(false), text = $state(false), seen, only = $state(null)
+  const base = (p) => p.split(/[\\/]/).filter(Boolean).pop() || p
+  $effect(() => { if (d !== seen) { seen = d; err = ''; busy = false; text = false; only = (d?.k === 'aud' ? d.items[0].only : d?.k === 'share' && d.paths.length === 1 ? s.st.shares.find((x) => x.path === d.paths[0])?.only : null) || null; v = d?.k === 'rename' ? d.it.name : '' } })
   const close = () => (s.dlg = null)
   async function run(f, done) { busy = true; err = ''; try { await f(); const th = s.dlg?.then; close(); if (done) toast(done); th?.() } catch (e) { err = why(e); busy = false } }
   async function files(kind) { const id = d.id, x = await pick(kind); if (x.length) { close(); send(id, x.map((y) => y.path)) } }
@@ -35,6 +37,19 @@
       {#if s.me.owner && !s.me.phone}<p class="small dim">{t('ফাইল টেনে এনে এই জানালায় ছেড়ে দিলেও পাঠানো যায়।', 'You can also drop files on this window.')}</p>{/if}
     </div>{/if}
     {#snippet foot()}{@render no()}{#if text}<button class="btn main" disabled={!v.trim() || busy} onclick={say}>{t('পাঠান', 'Send')}</button>{/if}{/snippet}
+  </Modal>
+{:else if d?.k === 'share'}
+  <Modal title={d.paths.length === 1 ? t(`“${base(d.paths[0])}” শেয়ার করবেন?`, `Share “${base(d.paths[0])}”?`) : t(`${n(d.paths.length)}টি জিনিস শেয়ার করবেন?`, `Share ${d.paths.length} items?`)}>
+    {#if !d.paths[0].includes('://')}<p class="small dim brk">{#each d.paths.slice(0, 3) as p}{p}<br />{/each}{#if d.paths.length > 3}{t(`আরও ${n(d.paths.length - 3)}টি`, `and ${d.paths.length - 3} more`)}{/if}</p>{/if}
+    {#key d}<Who bind:only />{/key}
+    {#if !s.st.sharing}<p class="small amb">{t('ফাইল শেয়ারিং এখন বন্ধ আছে। চালু না করা পর্যন্ত কেউ এটি দেখতে পাবে না।', 'File sharing is off. Nobody sees this until you turn it on.')}</p>
+    {:else if s.st.mode === 'password' && !s.st.phone}<p class="small dim">{t('এই পিসিতে পাসওয়ার্ড দেওয়া আছে, তাই দেখতে হলে তাদেরও পাসওয়ার্ড লাগবে।', 'This PC has a password, so they need it too.')}</p>{/if}{@render oops()}
+    {#snippet foot()}{#if d.dropped}<button class="btn left" onclick={() => (s.dlg = { k: 'to', paths: d.paths })}>{t('শেয়ার না করে সরাসরি পাঠান', 'Send instead')}</button>{/if}{@render no()}<button class="btn main" disabled={busy || only?.length === 0} onclick={() => run(() => api('/local/share', { items: d.paths, only: only || [] }), only ? t(`শেয়ার হয়েছে, পাবে: ${only.map((k) => k.name).join(', ')}`, `Shared with ${only.map((k) => k.name).join(', ')}`) : t('সবার সঙ্গে শেয়ার হয়েছে', 'Shared with everyone'))}>{t('শেয়ার করুন', 'Share')}</button>{/snippet}
+  </Modal>
+{:else if d?.k === 'aud'}
+  <Modal title={d.items.length === 1 ? t(`“${d.items[0].name}” কে পাবে?`, `Who gets “${d.items[0].name}”?`) : t(`${n(d.items.length)}টি জিনিস কে পাবে?`, `Who gets these ${d.items.length} items?`)}>
+    {#key d}<Who bind:only />{/key}{@render oops()}
+    {#snippet foot()}{@render no()}<button class="btn main" disabled={busy || only?.length === 0} onclick={() => run(() => api('/local/share', { ids: d.items.map((x) => x.id), only: only || [] }, 'PUT'), t('বদলানো হয়েছে', 'Changed'))}>{t('ঠিক আছে', 'OK')}</button>{/snippet}
   </Modal>
 {:else if d?.k === 'to'}
   <Modal title={t('কোন ডিভাইসে পাঠাবেন?', 'Send to which device?')}>
@@ -79,6 +94,22 @@
   <Modal title={d.items.length === 1 ? t(`“${d.items[0].name}” মুছবেন?`, `Delete “${d.items[0].name}”?`) : t(`${n(d.items.length)}টি জিনিস মুছবেন?`, `Delete ${d.items.length} items?`)}>
     <p>{t(`এটি ${dev(d.id)?.name || ''} পিসি থেকে মুছে রিসাইকেল বিনে যাবে। দরকার হলে ওই পিসি থেকে ফিরিয়ে আনা যাবে।`, `It is deleted from ${dev(d.id)?.name || ''} and goes to its recycle bin, where it can be restored.`)}</p>{@render oops()}
     {#snippet foot()}{@render no()}<button class="btn danger main" disabled={busy} onclick={() => run(async () => { for (const i of d.items) await api(at(d.id, 'delete'), { root: i.root, path: i.path }) }, t('মুছে ফেলা হয়েছে', 'Deleted'))}>{t('মুছুন', 'Delete')}</button>{/snippet}
+  </Modal>
+{:else if d?.k === 'empty'}
+  <Modal title={t('শেয়ারের তালিকা খালি করবেন?', 'Clear the share list?')}>
+    <p>{t(`${n(d.n)}টি জিনিসের শেয়ার বন্ধ হবে। আসল ফাইলগুলো একটাও মুছবে না, যেখানে আছে সেখানেই থাকবে।`, `${d.n} items stop being shared. No file is deleted; they all stay where they are.`)}</p>
+    {#snippet foot()}{@render no()}<button class="btn main" onclick={() => { const f = d.then; close(); f() }}>{t('খালি করুন', 'Clear')}</button>{/snippet}
+  </Modal>
+{:else if d?.k === 'forget'}
+  <Modal title={t('ইতিহাস খালি করবেন?', 'Clear the history?')}>
+    <p>{t('সব লাইন মুছে যাবে, আর ফেরানো যাবে না। কোনো ফাইল মুছবে না।', 'Every line is removed for good. No file is deleted.')}</p>
+    {#snippet foot()}{@render no()}<button class="btn main" onclick={() => { const f = d.then; close(); f() }}>{t('খালি করুন', 'Clear')}</button>{/snippet}
+  </Modal>
+{:else if d?.k === 'bin'}
+  <Modal title={d.paths.length === 1 ? t(`“${d.paths[0].split(/[\\/]/).pop()}” মুছবেন?`, `Delete “${d.paths[0].split(/[\\/]/).pop()}”?`) : t(`${n(d.paths.length)}টি ফাইল বা ফোল্ডার মুছবেন?`, `Delete ${d.paths.length} files or folders?`)}>
+    <p>{s.st.phone ? t('ফোনে রিসাইকেল বিন নেই, তাই এটি আর ফেরানো যাবে না।', 'A phone has no recycle bin, so this cannot be undone.') : t('আসল ফাইলটি এই পিসি থেকে মুছে রিসাইকেল বিনে যাবে। দরকার হলে সেখান থেকে ফেরানো যাবে।', 'The file itself is deleted from this PC and goes to the recycle bin, where it can be restored.')}</p>
+    <p class="small dim brk">{#each d.paths.slice(0, 4) as p}{p}<br />{/each}{d.paths.length > 4 ? '…' : ''}</p>{@render oops()}
+    {#snippet foot()}{@render no()}<button class="btn danger main" disabled={busy} onclick={() => run(async () => { const r = await api('/local/trash', { paths: d.paths }); if (r.left) toast(t(`${n(r.left)}টি মোছা যায়নি`, `${r.left} could not be deleted`), { bad: true }) }, t('মুছে ফেলা হয়েছে', 'Deleted'))}>{t('মুছুন', 'Delete')}</button>{/snippet}
   </Modal>
 {:else if d?.k === 'print' || d?.k === 'printfile'}
   {#key d}<Print {d} />{/key}

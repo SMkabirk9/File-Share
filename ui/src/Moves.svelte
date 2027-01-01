@@ -1,5 +1,5 @@
 <script>
-  import { Pause, Play, X, FolderOpen, Copy, RotateCw, Printer, ArrowDown, ArrowUp, Trash2 } from './icons.js'
+  import { Pause, Play, X, FolderOpen, Copy, RotateCw, Printer, ArrowDown, ArrowUp, Trash2, History } from './icons.js'
   import { s, t, n, size, when, left, api, tell, why, toast } from './store.svelte.js'
   const owner = $derived(s.me.owner)
   const act = (id, what) => tell(api(`/local/jobs/${id}/${what}`, {}))
@@ -38,7 +38,7 @@
   </div>
 {/snippet}
 <div class="page"><div class="in">
-  <h1>{owner ? t('আদান-প্রদান', 'Transfers') : t('পাঠানো ফাইল', 'Sent files')}</h1>
+  <div class="row"><h1 class="grow">{owner ? t('আদান-প্রদান', 'Transfers') : t('পাঠানো ফাইল', 'Sent files')}</h1>{#if owner}<button class="btn" onclick={() => go('history')}><History size={18} />{t('ইতিহাস', 'History')}</button>{/if}</div>
   {#if asks.length}<section class="sect">
     {#each asks as o (o.id)}<div class="ask">
       <div><b>{t(`${o.name} আপনাকে ${n(o.count)}টি ফাইল পাঠাতে চায় (${size(o.total)})`, `${o.name} wants to send you ${o.count} files (${size(o.total)})`)}</b><div class="small cut">{o.files.join(', ')}{o.count > 5 ? '…' : ''}</div></div>

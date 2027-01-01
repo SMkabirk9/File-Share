@@ -49,7 +49,7 @@
   {#if i >= 0 && i < all.length - 1}<button class="nav rr" onclick={() => step(1)} aria-label={t('পরেরটি', 'Next')}><ChevronRight size={28} /></button>{/if}
 </div>
 <style>
-  .v { position: fixed; inset: 0; z-index: 40; background: #161719; color: #f0f0f2; display: flex; flex-direction: column; outline: none }
+  .v { position: fixed; inset: 0; z-index: 40; background: #0e1112; color: #f0f0f2; display: flex; flex-direction: column; outline: none }
   header { padding: 8px 12px; gap: 8px; background: #232427 } .ico { color: #cfd1d6 } .ico:hover { background: #3a3c41; color: #fff } .no { color: #b4b6bc }
   .stage { flex: 1; min-height: 0; display: grid; place-items: center; overflow: auto }
   img, video { max-width: 100%; max-height: 100%; object-fit: contain } .stage > img, .stage > video { width: auto; height: auto; max-height: calc(100vh - 58px) } audio { width: min(520px, 90vw) }

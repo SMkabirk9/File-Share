@@ -29,7 +29,7 @@ let failed = false
 const br = await pw.chromium.launch({ env: { ...process.env, LANG: 'C.UTF-8', LC_ALL: 'C.UTF-8' } })
 let errs_ = []
 try {
-  const ctx = await br.newContext({ viewport: { width: 1180, height: 760 } }), p = await ctx.newPage()
+  const ctx = await br.newContext({ viewport: { width: 1180, height: 760 }, deviceScaleFactor: 1 }), p = await ctx.newPage()
   const errs = errs_; ctx.setDefaultTimeout(8000)
   p.on('pageerror', (e) => errs.push(String(e))); p.on('console', (m) => { if (m.type() === 'error' && !/40[134]|429|50\d/.test(m.text())) errs.push(m.text()) })
   const shot = async (n, pg = p) => { if (out) { await pg.waitForTimeout(350); await pg.screenshot({ path: `${out}/${n}.png` }) } }

@@ -11,7 +11,8 @@ pub fn router(n: N) -> Router {
         .route("/local/state", get(state))
         .route("/local/events", get(events))
         .route("/local/settings", post(settings))
-        .route("/local/share", post(share).delete(unshare))
+        .route("/local/share", post(share).put(audience).delete(unshare))
+        .route("/local/pin", post(pin))
         .route("/local/usb", post(usb))
         .route("/local/people", post(people))
         .route("/local/printers", get(|| async { Json(tokio::task::spawn_blocking(print::installed).await.unwrap_or_default()) }))
@@ -26,7 +27,11 @@ pub fn router(n: N) -> Router {
         .route("/local/offers/{id}/{what}", post(offer))
         .route("/local/add", post(add))
         .route("/local/scan", post(|State(n): State<N>| async move { let k = discovery::sweep(&n).await; Json(json!({"found": k})) }))
-        .route("/local/log", get(|State(n): State<N>| async move { Json(n.log.lock().clone()) }).delete(|State(n): State<N>| async move { n.log.lock().clear(); let _ = std::fs::remove_file(n.dir.join("activity.json")); Json(json!({"ok": true})) }))
+        .route("/local/log", get(|State(n): State<N>| async move { Json(n.log.lock().clone()) }).delete(forget))
+        .route("/local/there", post(there))
+        .route("/local/trash", post(bin))
+        .route("/local/clip", post(clip))
+        .route("/local/clip", get(pasted))
         .route("/local/qr", get(qr))
         .route("/local/open", post(open))
         .route("/local/pick", post(pick))
@@ -40,7 +45,7 @@ async fn state(State(n): State<N>) -> Json<Value> {
     let c = n.cfg.read().clone();
     let drives: Vec<_> = platform::drives().into_iter().map(|d| json!({"path": d.path, "name": d.name, "serial": d.serial, "usb": d.usb, "size": d.size, "free": d.free, "shared": c.usb_shared.contains(&d.serial)})).collect();
     let (port, web) = peers::ports(&n);
-    Json(json!({"name": c.name, "lang": c.lang, "theme": c.theme, "mode": c.mode, "has_password": !c.pw_hash.is_empty(), "shares": c.shares, "allow_write": c.allow_write,
+    Json(json!({"name": c.name, "lang": c.lang, "theme": c.theme, "mode": c.mode, "sharing": c.sharing, "pins": c.pins, "has_password": !c.pw_hash.is_empty(), "shares": c.shares, "allow_write": c.allow_write,
         "show_hidden": c.show_hidden, "allow_browser": c.allow_browser, "receive": c.receive, "trusted": c.trusted, "blocked": c.blocked, "printers": c.printers,
         "download_dir": n.download_dir().display().to_string(), "autostart": c.autostart, "sessions": c.sessions.iter().filter(|s| s.until > now()).map(|s| s.who.clone()).collect::<Vec<_>>(),
         "drives": drives, "phone": n.phone(), "ips": discovery::my_ips(), "port": port, "web_port": web, "url": n.web_url(), "manual": c.manual_peers, "dropped": std::mem::take(&mut *n.dropped.lock())}))
@@ -58,13 +63,12 @@ async fn events(State(n): State<N>) -> impl IntoResponse {
 
 #[derive(Deserialize, Default)]
 #[serde(default)]
-struct Set { name: Option<String>, lang: Option<String>, theme: Option<String>, mode: Option<Mode>, password: Option<String>, allow_write: Option<bool>, show_hidden: Option<bool>, allow_browser: Option<bool>, receive: Option<Receive>, printers: Option<Vec<String>>, download_dir: Option<String>, autostart: Option<bool> }
+struct Set { name: Option<String>, lang: Option<String>, theme: Option<String>, mode: Option<Mode>, sharing: Option<bool>, password: Option<String>, allow_write: Option<bool>, show_hidden: Option<bool>, allow_browser: Option<bool>, receive: Option<Receive>, printers: Option<Vec<String>>, download_dir: Option<String>, autostart: Option<bool> }
 
 async fn settings(State(n): State<N>, Json(s): Json<Set>) -> Res {
     if let Some(d) = &s.download_dir {
         if !d.is_empty() && (!Path::new(d).is_absolute() || std::fs::create_dir_all(d).is_err()) { return Err(err(400, "bad_folder")); }
     }
-    let look = s.theme.clone();
     let hash = match &s.password {
         Some(p) if p.chars().count() < 4 => return Err(err(400, "short")),
         Some(p) => { let p = p.clone(); Some(tokio::task::spawn_blocking(move || api::hash_password(&p)).await.map_err(|_| err(500, "io"))?) }
@@ -76,6 +80,7 @@ async fn settings(State(n): State<N>, Json(s): Json<Set>) -> Res {
         if let Some(v) = s.lang { c.lang = v; }
         if let Some(v) = s.theme { c.theme = v; }
         if let Some(v) = s.mode { c.mode = v; }
+        if let Some(v) = s.sharing { c.sharing = v; }
         // A new password signs everybody out.
         if let Some(v) = hash { c.pw_hash = v; c.sessions.clear(); }
         if let Some(v) = s.allow_write { c.allow_write = v; }
@@ -87,15 +92,15 @@ async fn settings(State(n): State<N>, Json(s): Json<Set>) -> Res {
         if let Some(v) = s.autostart { c.autostart = v; }
     });
     if let (Some(v), Some(x)) = (s.autostart, &n.native) { x.autostart(v); }
-    if let (Some(v), Some(x)) = (look, &n.native) { x.theme(&v); }
     ok()
 }
 
 #[derive(Deserialize)]
-struct NewShare { #[serde(default)] items: Vec<String>, #[serde(default)] id: String }
+struct NewShare { #[serde(default)] items: Vec<String>, #[serde(default)] back: Vec<Share>, #[serde(default)] ids: Vec<String>, only: Option<Vec<Known>> }
 
 async fn share(State(n): State<N>, Json(a): Json<NewShare>) -> Res {
     let mut add = vec![];
+    let only = a.only.clone().unwrap_or_default();
     for p in a.items {
         let (name, dir) = match (&n.ext, p.contains("://")) {
             (Some(x), true) => { let e = x.stat(&p, "")?; (e.name, e.dir) }
@@ -105,12 +110,111 @@ async fn share(State(n): State<N>, Json(a): Json<NewShare>) -> Res {
                 (nm, m.is_dir())
             }
         };
-        add.push(Share { id: rand_id(6), path: p, name, dir });
+        add.push(Share { id: rand_id(6), path: p, name, dir, only: only.clone() });
     }
-    n.update(|c| for s in add { if !c.shares.iter().any(|x| x.path == s.path) { c.shares.push(s); } });
+    if !add.is_empty() { n.log(&names(&only), "share", &api::few(add.iter().map(|s| s.name.as_str())), add.iter().filter(|s| !s.path.contains("://")).map(|s| s.path.clone()).collect()); }
+    // "back" undoes a removal with the same names and addresses as before.
+    add.extend(a.back);
+    n.update(|c| for s in add {
+        match c.shares.iter_mut().find(|x| x.path == s.path) {
+            // Shared once more with a new choice: the new choice counts.
+            Some(x) => if a.only.is_some() { x.only = s.only; },
+            None => c.shares.push(s),
+        }
+    });
     ok()
 }
-async fn unshare(State(n): State<N>, Json(a): Json<NewShare>) -> Res { n.update(|c| c.shares.retain(|s| s.id != a.id)); ok() }
+fn names(v: &[Known]) -> String { v.iter().map(|k| k.name.as_str()).collect::<Vec<_>>().join(", ") }
+
+/// Who may see these from now on.
+async fn audience(State(n): State<N>, Json(a): Json<NewShare>) -> Res {
+    let only = a.only.ok_or(err(400, "bad_path"))?;
+    let ids: std::collections::HashSet<_> = a.ids.into_iter().collect();
+    let v: Vec<Share> = n.update(|c| c.shares.iter_mut().filter(|s| ids.contains(&s.id)).map(|s| { s.only = only.clone(); s.clone() }).collect());
+    if !v.is_empty() { n.log(&names(&only), "audience", &api::few(v.iter().map(|s| s.name.as_str())), v.iter().filter(|s| !s.path.contains("://")).map(|s| s.path.clone()).collect()); }
+    ok()
+}
+
+#[derive(Deserialize)]
+struct NewPin { pin: Pin, on: bool }
+async fn pin(State(n): State<N>, Json(a): Json<NewPin>) -> Res {
+    n.update(|c| {
+        let same = |x: &Pin| x.peer == a.pin.peer && x.root == a.pin.root && x.path == a.pin.path;
+        if !a.on { c.pins.retain(|x| !same(x)); } else if !c.pins.iter().any(same) { c.pins.push(a.pin); }
+    });
+    ok()
+}
+
+/// Only the sharing ends. The files stay where they are.
+async fn unshare(State(n): State<N>, Json(a): Json<NewShare>) -> Res {
+    let ids: std::collections::HashSet<_> = a.ids.into_iter().collect();
+    let gone: Vec<Share> = n.update(|c| { let (out, keep) = std::mem::take(&mut c.shares).into_iter().partition(|s| ids.contains(&s.id)); c.shares = keep; out });
+    if !gone.is_empty() { n.log("", "unshare", &api::few(gone.iter().map(|s| s.name.as_str())), gone.iter().filter(|s| !s.path.contains("://")).map(|s| s.path.clone()).collect()); }
+    Ok(Json(gone).into_response())
+}
+
+#[derive(Deserialize, Default)]
+struct Ids { #[serde(default)] ids: Vec<String> }
+/// Takes lines out of the history, or all of them. Never touches a file.
+async fn forget(State(n): State<N>, Json(a): Json<Ids>) -> Res {
+    { let mut l = n.log.lock(); if a.ids.is_empty() { l.clear() } else { let ids: std::collections::HashSet<_> = a.ids.into_iter().collect(); l.retain(|r| !ids.contains(&r.id)); } }
+    n.log_new.store(true, std::sync::atomic::Ordering::Relaxed);
+    n.save_log();
+    n.emit(json!({"t":"log"}));
+    ok()
+}
+
+#[derive(Deserialize)]
+struct Paths { paths: Vec<String> }
+/// Which of these still exist.
+async fn there(State(n): State<N>, Json(a): Json<Paths>) -> Res {
+    let v = tokio::task::spawn_blocking(move || a.paths.iter().map(|p| match (&n.ext, p.contains("://")) { (Some(x), true) => x.stat(p, "").is_ok(), _ => Path::new(p).exists() }).collect::<Vec<_>>()).await.map_err(|_| err(500, "io"))?;
+    Ok(Json(v).into_response())
+}
+
+/// Deletes files that the history names: to the recycle bin on a PC, for good on a phone, which has none.
+async fn bin(State(n): State<N>, Json(a): Json<Paths>) -> Res {
+    {
+        let l = n.log.lock();
+        let known: std::collections::HashSet<&str> = l.iter().flat_map(|r| r.files.iter().map(String::as_str)).collect();
+        if !a.paths.iter().all(|p| known.contains(p.as_str())) { return Err(err(403, "denied")); }
+    }
+    let (m, paths) = (n.clone(), a.paths.clone());
+    let done = tokio::task::spawn_blocking(move || {
+        let mut v = vec![];
+        for p in &paths {
+            let f = Path::new(p);
+            // A drive or the personal folder itself is never thrown away.
+            if f.parent().is_none() || platform::home().is_some_and(|h| h.starts_with(f)) { continue; }
+            #[cfg(not(target_os = "android"))]
+            let ok = trash::delete(f).is_ok();
+            #[cfg(target_os = "android")]
+            let ok = if f.is_dir() { std::fs::remove_dir_all(f) } else { std::fs::remove_file(f) }.is_ok();
+            if ok { v.push(p.clone()); }
+        }
+        if m.cfg.read().shares.iter().any(|s| v.contains(&s.path)) { m.update(|c| c.shares.retain(|s| !v.contains(&s.path))); }
+        v
+    }).await.map_err(|_| err(500, "io"))?;
+    if !done.is_empty() { n.note("", "binned", &api::few(done.iter().map(|p| p.rsplit(['/', '\\']).next().unwrap_or(p)))); }
+    if done.is_empty() { return Err(err(500, "cannot_delete")); }
+    Ok(Json(json!({"done": done.len(), "left": a.paths.len() - done.len()})).into_response())
+}
+
+#[derive(Deserialize)]
+struct ToClip { peer: String, parts: Vec<crate::clip::Part> }
+async fn clip(State(n): State<N>, Json(a): Json<ToClip>) -> Res {
+    let x = n.native.clone().ok_or(err(501, "no_clip"))?;
+    let c = crate::clip::make(&n, &a.peer, a.parts).await.map_err(|c| err(502, c))?;
+    let k = c.items.iter().filter(|i| !i.dir).count();
+    // Windows gives a pasted path 259 characters. Longer ones go the normal way.
+    if c.items.iter().any(|i| i.rel.encode_utf16().count() > 259) || c.items.len() > 50_000 { return Err(err(501, "no_clip")); }
+    if !tokio::task::spawn_blocking(move || x.copy(std::sync::Arc::new(c))).await.unwrap_or(false) { return Err(err(501, "no_clip")); }
+    Ok(Json(json!({"files": k})).into_response())
+}
+async fn pasted(State(n): State<N>) -> Res {
+    let v = match n.native.clone() { Some(x) => tokio::task::spawn_blocking(move || x.copied()).await.unwrap_or_default(), None => vec![] };
+    Ok(Json(v).into_response())
+}
 
 #[derive(Deserialize)]
 struct Usb { serial: String, on: bool, #[serde(default)] forget: bool }

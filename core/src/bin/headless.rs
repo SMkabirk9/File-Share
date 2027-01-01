@@ -4,6 +4,18 @@ use std::{path::PathBuf, sync::Arc};
 /// Answers the file dialog from an environment variable, for the automatic tests.
 struct Env;
 impl filezy_core::Native for Env {
+    /// "Pastes" at once into a folder, as Explorer would.
+    fn copy(&self, c: Arc<filezy_core::clip::Clip>) -> bool {
+        let Ok(to) = std::env::var("FILEZY_PASTE") else { return false };
+        std::thread::spawn(move || for (i, it) in c.items.iter().enumerate() {
+            let p = PathBuf::from(&to).join(&it.rel);
+            if it.dir { std::fs::create_dir_all(p).unwrap(); continue; }
+            std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+            std::io::copy(&mut c.open(i), &mut std::fs::File::create(p).unwrap()).unwrap();
+        });
+        true
+    }
+    fn copied(&self) -> Vec<String> { std::env::var("FILEZY_COPIED").unwrap_or_default().split(';').filter(|s| !s.is_empty()).map(Into::into).collect() }
     fn pick(&self, k: &str) -> Vec<String> { std::env::var(format!("FILEZY_PICK_{}", if k.contains("folder") { "FOLDER" } else { "FILES" })).unwrap_or_default().split(';').filter(|s| !s.is_empty()).map(Into::into).collect() }
 }
 

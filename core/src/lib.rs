@@ -1,6 +1,7 @@
 //! Filezy: share files and printers between the devices of one local network.
 #![allow(deprecated)]
 pub mod api;
+pub mod clip;
 pub mod config;
 pub mod discovery;
 pub mod fsx;
@@ -25,7 +26,11 @@ pub const PORT: u16 = 47800;
 pub const WEB_PORT: u16 = 47801;
 
 #[derive(Clone, Serialize, Deserialize)]
-pub struct LogRow { pub t: u64, pub who: String, pub what: String, pub item: String }
+pub struct LogRow {
+    #[serde(default)] pub id: String, pub t: u64, pub who: String, pub what: String, pub item: String,
+    /// Full paths on this device.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")] pub files: Vec<String>,
+}
 
 pub struct Guest { pub tokens: HashMap<String, String>, pub seen: Instant }
 
@@ -37,8 +42,12 @@ pub trait Native: Send + Sync {
     /// "files" and "folder" are to be shared, "send" and "sendfolder" are read once. Blocks until the person has chosen; empty when they close the dialog.
     fn pick(&self, kind: &str) -> Vec<String>;
     fn autostart(&self, _on: bool) {}
-    /// "dark", "light" or "system": the frame around the page follows it.
-    fn theme(&self, _v: &str) {}
+    /// The owner changed something; the window's frame and the icon's menu follow.
+    fn changed(&self, _c: &Config) {}
+    /// Put these on the system's clipboard, or say that this system cannot.
+    fn copy(&self, _c: Arc<clip::Clip>) -> bool { false }
+    /// The files that another program put there.
+    fn copied(&self) -> Vec<String> { vec![] }
     /// Open a copied file. False when this system has no own way to do it.
     fn open(&self, _path: &str) -> bool { false }
 }
@@ -69,6 +78,7 @@ pub struct Node {
     pub prints: Mutex<HashMap<String, print::Job>>,
     pub print_lock: tokio::sync::Mutex<()>,
     pub log: Mutex<VecDeque<LogRow>>,
+    pub log_new: std::sync::atomic::AtomicBool,
     pub guests: Mutex<HashMap<String, Guest>>,
     pub fails: Mutex<HashMap<String, Fails>>,
     pub owner_token: String,
@@ -99,21 +109,28 @@ impl Node {
         self.rev.fetch_add(1, Ordering::Relaxed);
         self.poke.notify_waiters();
         self.emit(json!({"t":"settings"}));
+        if let Some(x) = &self.native { let c = self.cfg.read().clone(); x.changed(&c); }
         r
     }
     pub fn rules(&self) -> fsx::Rules {
-        fsx::Rules { show_hidden: self.cfg.read().show_hidden, private: vec![std::fs::canonicalize(&self.dir).unwrap_or(self.dir.clone())] }
+        fsx::Rules { show_hidden: self.cfg.read().show_hidden, private: vec![std::fs::canonicalize(&self.dir).unwrap_or(self.dir.clone())], barred: vec![] }
     }
-    pub fn note(&self, who: &str, what: &str, item: &str) {
-        let row = LogRow { t: now(), who: who.into(), what: what.into(), item: item.into() };
+    pub fn note(&self, who: &str, what: &str, item: &str) { self.log(who, what, item, vec![]) }
+    pub fn log(&self, who: &str, what: &str, item: &str, mut files: Vec<String>) {
+        files.truncate(1000);
+        let row = LogRow { id: rand_id(6), t: now(), who: who.into(), what: what.into(), item: item.into(), files };
         let mut l = self.log.lock();
         // Reading one folder of many files should be one line, not hundreds.
-        if let Some(last) = l.front() { if last.who == row.who && last.what == row.what && last.item == row.item && row.t < last.t + 60 { return; } }
+        if let Some(last) = l.front() { if last.who == row.who && last.what == row.what && last.item == row.item && last.files == row.files && row.t < last.t + 60 { return; } }
         l.push_front(row);
-        l.truncate(500);
-        let _ = write_atomic(&self.dir.join("activity.json"), &serde_json::to_vec(&*l).unwrap());
+        l.truncate(3000);
         drop(l);
+        self.log_new.store(true, Ordering::Relaxed);
         self.emit(json!({"t":"log"}));
+    }
+    /// Written at most every few seconds, so a folder of photos looked at from a phone costs nothing.
+    pub fn save_log(&self) {
+        if self.log_new.swap(false, Ordering::Relaxed) { let _ = write_atomic(&self.dir.join("activity.json"), &serde_json::to_vec(&*self.log.lock()).unwrap()); }
     }
     pub fn download_dir(&self) -> PathBuf {
         let d = self.cfg.read().download_dir.clone();
@@ -128,6 +145,8 @@ impl Node {
         let v = json!({"t": "dropped", "items": items, "text": text});
         if self.windows.load(Ordering::Relaxed) > 0 { self.emit(v); } else { *self.dropped.lock() = v; }
     }
+    /// Something is held above the window.
+    pub fn hovering(&self, count: usize) { self.emit(json!({"t": "over", "n": count})); }
     pub fn busy(&self) -> bool { self.streams.load(Ordering::Relaxed) > 0 || self.jobs.active() > 0 }
 }
 
@@ -138,11 +157,12 @@ pub async fn start(o: Options) -> anyhow::Result<N> {
     if cfg.name.is_empty() { cfg.name = o.name.clone().unwrap_or_else(platform::hostname); }
     cfg.sessions.retain(|s| s.until > now());
     cfg.save(&o.dir)?;
-    let log = std::fs::read(o.dir.join("activity.json")).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
+    let mut log: VecDeque<LogRow> = std::fs::read(o.dir.join("activity.json")).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
+    for r in log.iter_mut().filter(|r| r.id.is_empty()) { r.id = rand_id(6); }
     let node = Arc::new(Node {
         jobs: jobs::Jobs::load(&o.dir), dir: o.dir, ident, cfg: RwLock::new(cfg), rev: AtomicU64::new(now()), events: broadcast::channel(256).0,
         peers: Default::default(), clients: Default::default(), ext: o.external, native: o.native, offers: Default::default(), prints: Default::default(),
-        print_lock: Default::default(), log: Mutex::new(log), guests: Default::default(), fails: Default::default(), owner_token: rand_id(24),
+        print_lock: Default::default(), log: Mutex::new(log), log_new: Default::default(), guests: Default::default(), fails: Default::default(), owner_token: rand_id(24),
         port: AtomicU64::new(0), web_port: AtomicU64::new(0), owner_port: AtomicU64::new(0), streams: AtomicU64::new(0),
         usb_seen: Mutex::new(platform::drives().into_iter().filter(|d| d.usb).map(|d| d.serial).collect()), poke: Default::default(), dropped: Default::default(), windows: Default::default(),
     });
@@ -168,6 +188,7 @@ fn housekeeping(node: N) {
                 let m = n.clone();
                 let _ = tokio::task::spawn_blocking(move || usb_watch(&m)).await;
             }
+            n.save_log();
             offers::expire(&n);
             n.guests.lock().retain(|_, g| g.seen.elapsed().as_secs() < 86400 * 7);
         }

@@ -18,7 +18,15 @@ pub struct Share {
     pub name: String,
     #[serde(default)]
     pub dir: bool,
+    /// The only devices that may see it. Empty means everyone.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub only: Vec<Known>,
 }
+
+/// A device, or a folder on it, kept at the top of the window.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, Default)]
+#[serde(default)]
+pub struct Pin { pub peer: String, pub root: String, pub path: String, pub name: String, pub at: String }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Known { pub id: String, pub name: String }
@@ -33,6 +41,8 @@ pub struct Config {
     pub lang: String,
     pub theme: String,
     pub mode: Mode,
+    /// Off hides every file from others without touching the choices below.
+    pub sharing: bool,
     pub pw_hash: String,
     pub shares: Vec<Share>,
     pub usb_shared: Vec<String>,
@@ -49,15 +59,16 @@ pub struct Config {
     pub sessions: Vec<Session>,
     pub peer_tokens: HashMap<String, String>,
     pub manual_peers: Vec<String>,
+    pub pins: Vec<Pin>,
 }
 
 impl Default for Config {
     fn default() -> Self {
         Config {
-            name: String::new(), lang: "bn".into(), theme: "dark".into(), mode: Mode::Unset, pw_hash: String::new(),
+            name: String::new(), lang: "bn".into(), theme: "auto".into(), mode: Mode::Unset, sharing: true, pw_hash: String::new(),
             shares: vec![], usb_shared: vec![], usb_ignored: vec![], allow_write: false, show_hidden: false,
             allow_browser: true, receive: Receive::Ask, trusted: vec![], blocked: vec![], printers: vec![],
-            download_dir: String::new(), autostart: true, sessions: vec![], peer_tokens: HashMap::new(), manual_peers: vec![],
+            download_dir: String::new(), autostart: true, sessions: vec![], peer_tokens: HashMap::new(), manual_peers: vec![], pins: vec![],
         }
     }
 }
@@ -66,9 +77,8 @@ impl Config {
     pub fn load(dir: &Path) -> Config {
         for f in ["config.json", "config.json.bak"] {
             if let Ok(s) = std::fs::read(dir.join(f)) {
-                match serde_json::from_slice::<Config>(&s) {
-                    // 1.0 wrote "auto" without being asked; "system" is now the choice a person makes.
-                    Ok(mut c) => { if c.theme == "auto" { c.theme = "dark".into() } return c }
+                match serde_json::from_slice(&s) {
+                    Ok(c) => return c,
                     Err(_) => { let _ = std::fs::copy(dir.join(f), dir.join(format!("{f}.broken"))); }
                 }
             }

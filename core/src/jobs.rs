@@ -255,7 +255,11 @@ fn launch(n: N, j: Arc<Job>) {
             let before = j.got.load(Ordering::Relaxed);
             let r = tokio::select! { r = run(&n, &j) => r, _ = stop.cancelled() => Err(Halt::Stopped) };
             match r {
-                Ok(()) => { set(&n, &j, St::Done, ""); n.emit(json!({"t":"finished","job":j.view()})); break; }
+                Ok(()) => {
+                    set(&n, &j, St::Done, "");
+                    let (get, who, title, files) = { let s = j.s.lock(); (s.get, s.peer_name.clone(), s.title.clone(), if s.get { let mut v: Vec<_> = s.files.iter().filter(|f| f.done).map(|f| crate::offers::top(&f.to, &s.dest)).collect(); v.sort(); v.dedup(); v } else { s.items.iter().filter(|p| !p.contains("://")).cloned().collect() }) };
+                    n.log(&who, if get { "got" } else { "gave" }, &title, files);
+                    n.emit(json!({"t":"finished","job":j.view()})); break; }
                 Err(Halt::Stopped) => break,
                 Err(Halt::Fatal(c)) => { set(&n, &j, St::Error, c); n.emit(json!({"t":"failed","job":j.view()})); break; }
                 Err(Halt::Net) => {
@@ -321,28 +325,35 @@ async fn check(r: reqwest::Response) -> Result<reqwest::Response, Halt> {
 
 fn off(_: anyhow::Error) -> Halt { Halt::Net }
 
+/// Everything inside one shared thing: its files, and its folders with a "/" after the topmost.
+async fn walk(n: &N, peer: &str, root: &str, src: &str, top: &str) -> Result<(Vec<JFile>, Vec<String>), Halt> {
+    let (mut out, mut dirs) = (vec![], vec![]);
+    let r = check(peers::request(n, peer, Method::GET, &format!("tree?root={}&path={}", peers::enc(root), peers::enc(src))).map_err(off)?.send().await?).await?;
+    let (mut st, mut buf, mut end) = (r.bytes_stream(), Vec::<u8>::new(), false);
+    while let Some(b) = st.next().await {
+        buf.extend_from_slice(&b?);
+        while let Some(i) = buf.iter().position(|c| *c == b'\n') {
+            let l: Vec<u8> = buf.drain(..=i).collect();
+            let Ok(v) = serde_json::from_slice::<Value>(&l) else { continue };
+            if v["end"] == true { end = true; continue; }
+            let p = v["p"].as_str().unwrap_or("");
+            let (size, mtime) = (v["s"].as_u64().unwrap_or(0), v["m"].as_u64().unwrap_or(0));
+            let rel = fsx::join(top, p);
+            if v["d"] == true { if !p.is_empty() { dirs.push(rel); } else { dirs.push(format!("{top}/")); } }
+            else { out.push(JFile { src: fsx::join(src, p), sub: String::new(), rel, to: PathBuf::new(), size, mtime, done: false, fail: String::new() }); }
+        }
+    }
+    if end { Ok((out, dirs)) } else { Err(Halt::Net) }
+}
+pub async fn tree(n: &N, peer: &str, root: &str, src: &str, top: &str) -> Result<(Vec<JFile>, Vec<String>), &'static str> {
+    walk(n, peer, root, src, top).await.map_err(|h| if let Halt::Fatal(c) = h { c } else { "offline" })
+}
+
 async fn scan(n: &N, j: &Arc<Job>) -> Result<(), Halt> {
     let (peer, root, items, dest) = { let s = j.s.lock(); (s.peer.clone(), s.root.clone(), s.files.clone(), s.dest.clone()) };
     std::fs::create_dir_all(&dest).map_err(|_| Halt::Fatal("write"))?;
     let (mut out, mut dirs, mut plan) = (vec![], vec![], Planner::new(&dest));
-    for it in &items {
-        let r = check(peers::request(n, &peer, Method::GET, &format!("tree?root={}&path={}", peers::enc(&root), peers::enc(&it.src))).map_err(off)?.send().await?).await?;
-        let (mut st, mut buf, mut end) = (r.bytes_stream(), Vec::<u8>::new(), false);
-        while let Some(b) = st.next().await {
-            buf.extend_from_slice(&b?);
-            while let Some(i) = buf.iter().position(|c| *c == b'\n') {
-                let l: Vec<u8> = buf.drain(..=i).collect();
-                let Ok(v) = serde_json::from_slice::<Value>(&l) else { continue };
-                if v["end"] == true { end = true; continue; }
-                let p = v["p"].as_str().unwrap_or("");
-                let (size, mtime) = (v["s"].as_u64().unwrap_or(0), v["m"].as_u64().unwrap_or(0));
-                let rel = fsx::join(&it.rel, p);
-                if v["d"] == true { if !p.is_empty() { dirs.push(rel); } else { dirs.push(it.rel.clone() + "/"); } }
-                else { out.push(JFile { src: fsx::join(&it.src, p), sub: String::new(), rel, to: PathBuf::new(), size, mtime, done: false, fail: String::new() }); }
-            }
-        }
-        if !end { return Err(Halt::Net); }
-    }
+    for it in &items { let (f, d) = walk(n, &peer, &root, &it.src, &it.rel).await?; out.extend(f); dirs.extend(d); }
     // Folders first: a folder that happens to be empty must arrive too.
     let mut tops: HashMap<String, PathBuf> = HashMap::new();
     for d in &dirs {
@@ -419,7 +430,7 @@ async fn run_send(n: &N, j: &Arc<Job>) -> Result<(), Halt> {
         let m = n.clone();
         let files = tokio::task::spawn_blocking(move || -> Result<Vec<JFile>> {
             let mut v = vec![];
-            let rules = fsx::Rules { show_hidden: true, private: m.rules().private };
+            let rules = fsx::Rules { show_hidden: true, private: m.rules().private, barred: vec![] };
             for it in items {
                 let l = local_loc(&m, &it)?;
                 let name = l.stat()?.name;
@@ -481,7 +492,7 @@ async fn put_one(n: &N, j: &Arc<Job>, peer: &str, offer: &str, i: usize, f: &JFi
     let Ok((e, file)) = o else { return Ok(Some("not_found")) };
     if e.size != f.size { return Ok(Some("changed")); }
     let j2 = j.clone();
-    let body = api::read_stream(n.clone(), file, at, f.size - at).inspect(move |b| { if let Ok(b) = b { j2.got.fetch_add(b.len() as u64, Ordering::Relaxed); } });
+    let body = api::read_stream(n.clone(), file, at, f.size - at, None).inspect(move |b| { if let Ok(b) = b { j2.got.fetch_add(b.len() as u64, Ordering::Relaxed); } });
     let r = peers::request(n, peer, Method::PUT, &format!("offer/{offer}/{i}?offset={at}")).map_err(off)?.header("content-length", f.size - at).body(reqwest::Body::wrap_stream(body)).send().await?;
     if r.status() == 409 { tokio::time::sleep(Duration::from_millis(500)).await; return Err(Halt::Net); }
     let v: Value = check(r).await?.json().await?;

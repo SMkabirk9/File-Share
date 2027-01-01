@@ -1,7 +1,7 @@
 <script>
-  import { ArrowLeft, Search, X, LayoutGrid, List, Download, Printer, Send, FolderPlus, Pencil, Trash2, ChevronRight, Lock, Copy, Check, RefreshCw, Upload, FolderInput } from './icons.js'
+  import { ArrowLeft, Search, X, LayoutGrid, List, Download, Printer, Send, FolderPlus, Pencil, Trash2, ChevronRight, Lock, Copy, Check, RefreshCw, Upload, FolderInput, Pin, PinOn } from './icons.js'
   import { untrack } from 'svelte'
-  import { s, t, n, size, when, api, stream, at, q, go, dev, why, fail, toast, tell, copy, pick, send, upload, url, KIND, canShow, canPrint } from './store.svelte.js'
+  import { s, t, n, size, when, api, stream, at, q, go, dev, why, fail, toast, tell, copy, pick, send, upload, url, KIND, canShow, canPrint, pin, pinned } from './store.svelte.js'
   import Glyph from './Glyph.svelte'
   import Kind from './Kind.svelte'
   import Viewer from './Viewer.svelte'
@@ -82,7 +82,8 @@
   function keys(e) {
     if (s.dlg || show || /INPUT|TEXTAREA|SELECT/.test(e.target.tagName)) return
     if ((e.ctrlKey || e.metaKey) && e.key === 'a') { e.preventDefault(); sel = new Set(rows.filter(can).map(key)); return }
-    if ((e.ctrlKey || e.metaKey) && e.key === 'c' && picked.length && !getSelection().toString()) return void copy(id, picked)
+    if ((e.ctrlKey || e.metaKey) && e.key === 'c' && picked.length && !getSelection().toString()) return void clip()
+    if ((e.ctrlKey || e.metaKey) && e.key === 'v' && owner && !s.me.phone && p?.receive !== 'off') return void paste()
     if ((e.ctrlKey || e.metaKey) && e.key === 'f') { e.preventDefault(); box?.parentElement.querySelector('input[type=search]')?.focus(); return }
     const step = { ArrowDown: cols, ArrowUp: -cols, ArrowRight: grid ? 1 : 0, ArrowLeft: grid ? -1 : 0, PageDown: 10 * cols, PageUp: -10 * cols }[e.key]
     if (step && rows.length) {
@@ -116,6 +117,17 @@
     try { await api(at(id, 'auth'), { password: pw }); pw = ''; if (p) p.locked = false; last = ''; roots = []; await open() } catch (x) { pwErr = why(x) }
     pwBusy = false
   }
+  /** Ctrl+C: the files wait on the clipboard until they are pasted in any folder of this PC. */
+  async function clip() {
+    const v = picked
+    if (!owner || s.me.phone) return copy(id, v)
+    const m = new Map(); for (const i of v) { const a = m.get(i.root) || { root: i.root, items: [], names: [] }; a.items.push(i.path); a.names.push(i.name); m.set(i.root, a) }
+    try { await api('/local/clip', { peer: id, parts: [...m.values()] }); sel = new Set(); toast(t('কপি হয়েছে। এখন যেকোনো ফোল্ডারে গিয়ে পেস্ট করুন (Ctrl+V)।', 'Copied. Now paste in any folder (Ctrl+V).'), { stay: 7000 }) } catch (e) { if (e.code === 'no_clip') copy(id, v); else fail(e) }
+  }
+  async function paste() {
+    const v = await api('/local/clip').catch(() => [])
+    if (v.length) send(id, v, p?.write && root ? { root, path } : {})
+  }
   async function copyTo() { const d = await pick('folder'); if (d[0]) take(d[0].path) }
   // The bar at the bottom has done its work once the copy runs.
   function take(dest) { copy(id, picked, dest); sel = new Set() }
@@ -132,6 +144,7 @@
       {:else}<div class="crumbs grow">
         {#each crumbs as c, i}{#if i}<ChevronRight size={15} />{/if}<button class="cut" class:last={i === crumbs.length - 1} onclick={() => go(...c.go)}>{#if !i && p}<Glyph {p} w={26} />{/if}<span class="cut">{c.n}</span></button>{/each}
       </div>{/if}
+      {#if owner && (p || root)}{@const x = root ? crumbs[crumbs.length - 1].n : p.name}<button class="ico" aria-pressed={!!pinned(id, root, path)} title={pinned(id, root, path) ? t('পিন খুলুন', 'Unpin') : root ? t('এই ফোল্ডার পিন করুন', 'Pin this folder') : t('এই ডিভাইস পিন করুন', 'Pin this device')} aria-label={pinned(id, root, path) ? t(`${x} পিন খুলুন`, `Unpin ${x}`) : t(`${x} পিন করুন`, `Pin ${x}`)} onclick={() => pin(id, root, path, x)}>{#if pinned(id, root, path)}<PinOn size={20} />{:else}<Pin size={20} />{/if}</button>{/if}
       <button class="btn" disabled={!p || p.receive === 'off'} onclick={() => (s.dlg = { k: 'send', id })}><Send size={17} />{#if !narrow}{t('এই ডিভাইসে পাঠান', 'Send to this device')}{:else}{t('পাঠান', 'Send')}{/if}</button>
     </div>
     {#if !locked && !(err && !items.length)}
@@ -196,27 +209,26 @@
   {#if picked.length}
     <div class="act">
       <button class="ico" onclick={() => (sel = new Set())} aria-label={t('বাছাই বাতিল', 'Clear selection')}><X size={20} /></button>
-      <span class="grow cut">{narrow ? t(`${n(picked.length)}টি`, n(picked.length)) : t(`${n(picked.length)}টি বাছাই`, `${picked.length} selected`)}{total && !narrow ? ` (${size(total)})` : ''}</span>
+      <span class="grow cut cnt">{narrow ? t(`${n(picked.length)}টি`, n(picked.length)) : t(`${n(picked.length)}টি বাছাই`, `${picked.length} selected`)}{total && !narrow ? ` (${size(total)})` : ''}</span>
       {#if p?.write && root}
         {#if picked.length === 1}<button class="ico" title={t('নাম বদলান', 'Rename')} aria-label={t('নাম বদলান', 'Rename')} onclick={() => (s.dlg = { k: 'rename', id, it: picked[0], then: open })}><Pencil size={19} /></button>{/if}
         <button class="ico" title={t('মুছুন', 'Delete')} aria-label={t('মুছুন', 'Delete')} onclick={() => (s.dlg = { k: 'delete', id, items: picked, then: open })}><Trash2 size={19} /></button>
       {/if}
       {#if picked.length === 1 && !picked[0].dir && canPrint(picked[0].name)}<button class={narrow ? 'ico' : 'btn'} aria-label={t('প্রিন্ট করুন', 'Print')} onclick={() => (s.dlg = { k: 'print', src: { peer: id, root: picked[0].root, path: picked[0].path, name: picked[0].name } })}><Printer size={18} />{#if !narrow}{t('প্রিন্ট করুন', 'Print')}{/if}</button>{/if}
-      {#if owner && !narrow && !s.me.phone}<button class="ico" title={t('অন্য ফোল্ডারে কপি করুন', 'Copy to another folder')} aria-label={t('অন্য ফোল্ডারে কপি করুন', 'Copy to another folder')} onclick={copyTo}><FolderInput size={20} /></button>{/if}
-      <button class="btn main" onclick={() => take()}>{#if owner}<Copy size={17} />{s.me.phone ? t('ফোনে কপি করুন', 'Copy to phone') : narrow ? t('কপি করুন', 'Copy') : t('এই পিসিতে কপি করুন', 'Copy to this PC')}{:else}<Download size={17} />{t('ডাউনলোড করুন', 'Download')}{/if}</button>
+      {#if owner && !s.me.phone}<button class={narrow ? 'ico' : 'btn'} title={t('কপি করে যেকোনো ফোল্ডারে পেস্ট করুন (Ctrl+C)', 'Copy, then paste in any folder (Ctrl+C)')} aria-label={t('কপি', 'Copy')} onclick={clip}><Copy size={18} />{#if !narrow}{t('কপি', 'Copy')}{/if}</button>
+        <button class={narrow ? 'ico' : 'btn'} title={t('কোথায় কপি হবে বেছে নিন', 'Choose where to copy')} aria-label={t('জায়গা বেছে কপি', 'Copy to…')} onclick={copyTo}><FolderInput size={18} />{#if !narrow}{t('জায়গা বেছে কপি', 'Copy to…')}{/if}</button>{/if}
+      <button class="btn main" onclick={() => take()}>{#if owner}<Download size={17} />{s.me.phone ? t('ফোনে কপি করুন', 'Copy to phone') : narrow ? t('কপি করুন', 'Copy') : t('এই পিসিতে কপি করুন', 'Copy to this PC')}{:else}<Download size={17} />{t('ডাউনলোড করুন', 'Download')}{/if}</button>
     </div>
   {/if}
 </div>
 {#if show}<Viewer {id} bind:it={show} all={rows.filter((r) => !r.dir && canShow(KIND(r.name)))} />{/if}
 
 <style>
-  .files { height: 100%; display: flex; flex-direction: column }
+  .files { height: 100%; display: flex; flex-direction: column; background: var(--files) }
   header { padding: 12px 20px 10px; border-bottom: 1px solid var(--line); display: flex; flex-direction: column; gap: 10px }
   .top { gap: 8px } .tools { gap: 6px }
   .crumbs { display: flex; align-items: center; gap: 2px; color: var(--ink-3); overflow: hidden }
   .crumbs button { display: flex; align-items: center; gap: 8px; padding: 5px 7px; border-radius: 8px; color: var(--ink-2); flex-shrink: 1; max-width: 300px; min-width: 34px } .crumbs button:hover { background: var(--sink) } .crumbs .last { color: var(--ink); font-weight: 600; flex-shrink: .3 }
-  .find { display: flex; align-items: center; gap: 9px; background: var(--sink); border: 1px solid var(--line); border-radius: 10px; padding: 0 6px 0 12px; height: 42px; color: var(--ink-2) }
-  .find:focus-within { border-color: var(--accent) } .find input { flex: 1; min-width: 0; border: 0; background: none; outline: none; color: var(--ink) } .find input::-webkit-search-cancel-button { display: none } .find input::placeholder { color: var(--ink-3) }
   .cl { padding: 6px }
   .srt { height: 42px; border-radius: 10px; border: 1px solid var(--line); background: var(--panel); padding: 0 8px; max-width: 130px }
   .scroll { flex: 1; overflow: auto; min-height: 0; outline: none; position: relative; overscroll-behavior: contain }
@@ -225,7 +237,6 @@
   .r:not(.head):hover { background: var(--sink) } .r.on, .g.on { background: var(--tint) !important } .cur { box-shadow: inset 0 0 0 1px var(--edge) }
   .head { height: 32px; font-size: 13px; color: var(--ink-2); border-bottom: 1px solid var(--line) }
   .sz { text-align: right } .ic { display: grid; place-items: center }
-  .ck { width: 20px; height: 20px; border-radius: 6px; border: 1.5px solid var(--edge); display: grid; place-items: center; color: transparent } .ck.on { background: var(--accent); border-color: var(--accent); color: var(--on-accent) } .ck.no { visibility: hidden }
   .nm { min-width: 0; display: flex; flex-direction: column } .r .cut2 { overflow: hidden; text-overflow: ellipsis; white-space: nowrap } .r .nm { line-height: 1.35 }
   .use { display: flex; align-items: center; gap: 10px } .use .bar { width: 120px }
   .grid .win { display: grid; grid-template-columns: repeat(var(--c), minmax(0, 1fr)); padding: 0 12px }
@@ -235,6 +246,7 @@
   .g .nm { width: 100% } .g .cut2 { display: -webkit-box; -webkit-line-clamp: 2; line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; font-size: 13px; line-height: 1.3; overflow-wrap: anywhere }
   .state { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; padding: 30px 24px; text-align: center; } .state .field { max-width: 300px; text-align: center; font-size: 18px } .state p { max-width: 440px } .state.in { position: absolute; inset: 0; pointer-events: none }
   .act { display: flex; align-items: center; gap: 8px; padding: 10px 20px; border-top: 1px solid var(--line); background: var(--panel);  }
+  .cnt { min-width: 34px }
   .note { padding: 6px 24px; background: var(--sink); color: var(--ink-2) }
   @media (max-width: 760px) {
     header { padding: 8px 10px } .r { grid-template-columns: 24px 30px minmax(0, 1fr); padding: 0 14px } .act { padding: 8px 10px calc(8px + env(safe-area-inset-bottom)) } .ck { width: 22px; height: 22px } .use .bar { width: 70px } .srt { max-width: 92px } .g .ck { opacity: 1 }

@@ -1,15 +1,18 @@
 //! The Windows program: a window around the interface, an icon near the clock,
 //! and the engine that keeps running when the window is closed.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+#[cfg(windows)]
+mod clip;
 use filezy_core::{discovery, Native, Options, N, PORT, WEB_PORT};
 use std::sync::{atomic::{AtomicBool, Ordering}, Arc, OnceLock};
-use tauri::{menu::{Menu, MenuItem}, tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent}, webview::NewWindowResponse, AppHandle, DragDropEvent, Manager, RunEvent, WebviewUrl, WebviewWindowBuilder, WindowEvent};
+use tauri::{menu::{CheckMenuItem, Menu, MenuItem}, tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent}, webview::NewWindowResponse, AppHandle, DragDropEvent, Manager, RunEvent, WebviewUrl, WebviewWindowBuilder, WindowEvent};
 use tauri_plugin_autostart::ManagerExt;
 use tauri_plugin_dialog::DialogExt;
 use tauri_plugin_notification::NotificationExt;
 use tauri_plugin_opener::OpenerExt;
 
 static NODE: OnceLock<N> = OnceLock::new();
+static SHARING: OnceLock<CheckMenuItem<tauri::Wry>> = OnceLock::new();
 static LEAVING: AtomicBool = AtomicBool::new(false);
 
 struct Shell(AppHandle);
@@ -21,13 +24,20 @@ impl Native for Shell {
         v.unwrap_or_default().into_iter().filter_map(|p| p.into_path().ok()).map(|p| p.display().to_string()).collect()
     }
     fn autostart(&self, on: bool) { let a = self.0.autolaunch(); let _ = if on { a.enable() } else { a.disable() }; }
-    fn theme(&self, v: &str) { if let Some(w) = self.0.get_webview_window("main") { let _ = w.set_theme(frame(v)); } }
+    #[cfg(windows)]
+    fn copy(&self, c: Arc<filezy_core::clip::Clip>) -> bool { clip::put(c) }
+    #[cfg(windows)]
+    fn copied(&self) -> Vec<String> { clip::take() }
+    fn changed(&self, c: &filezy_core::config::Config) {
+        if let Some(i) = SHARING.get() { let _ = i.set_checked(c.sharing); }
+        if let Some(w) = self.0.get_webview_window("main") { let _ = w.set_theme(frame(&c.theme)); }
+    }
 }
 
 fn bn() -> bool { NODE.get().map(|n| n.cfg.read().lang != "en").unwrap_or(true) }
 fn t<'a>(b: &'a str, e: &'a str) -> &'a str { if bn() { b } else { e } }
 
-fn frame(v: &str) -> Option<tauri::Theme> { match v { "dark" => Some(tauri::Theme::Dark), "light" => Some(tauri::Theme::Light), _ => None } }
+fn frame(v: &str) -> Option<tauri::Theme> { match v { "dark" | "glass" => Some(tauri::Theme::Dark), "light" => Some(tauri::Theme::Light), _ => None } }
 
 /// Windows 11 (22H2 and later) blurs what is behind a window by itself, at no cost to this program. Older ones get plain grey.
 fn see_through() -> bool {
@@ -50,8 +60,8 @@ fn show(app: &AppHandle) {
     let b = if see_through() {
         use tauri::window::{Effect, EffectsBuilder};
         b.transparent(true).effects(EffectsBuilder::new().effect(Effect::Acrylic).build())
-            .initialization_script("new MutationObserver((_, o) => { if (document.documentElement) { document.documentElement.dataset.glass = ''; o.disconnect() } }).observe(document, { childList: true }); if (document.documentElement) document.documentElement.dataset.glass = ''")
-    } else { b.background_color(tauri::window::Color(42, 43, 47, 255)) };
+            .initialization_script("new MutationObserver((_, o) => { if (document.documentElement) { document.documentElement.dataset.clear = ''; o.disconnect() } }).observe(document, { childList: true }); if (document.documentElement) document.documentElement.dataset.clear = ''")
+    } else { b };
     // The automatic tests drive this window through the browser engine's own debugging port.
     #[cfg(windows)]
     let b = match std::env::var("FILEZY_TEST_PORT").ok().and_then(|p| p.parse::<u16>().ok()) {
@@ -89,7 +99,10 @@ fn main() {
             let _ = NODE.set(node.clone());
             if first && !cfg!(debug_assertions) { let _ = h.autolaunch().enable(); }
 
+            let sharing = CheckMenuItem::with_id(app, "sharing", t("ফাইল শেয়ারিং", "File sharing"), true, node.cfg.read().sharing, None::<&str>)?;
+            let _ = SHARING.set(sharing.clone());
             let menu = Menu::with_items(app, &[
+                &sharing,
                 &MenuItem::with_id(app, "open", t("Filezy খুলুন", "Open Filezy"), true, None::<&str>)?,
                 &MenuItem::with_id(app, "files", t("কপি করা ফাইল দেখুন", "Show copied files"), true, None::<&str>)?,
                 &MenuItem::with_id(app, "quit", t("পুরোপুরি বন্ধ করুন", "Quit"), true, None::<&str>)?,
@@ -97,6 +110,7 @@ fn main() {
             TrayIconBuilder::with_id("tray").icon(app.default_window_icon().unwrap().clone()).tooltip("Filezy").menu(&menu).show_menu_on_left_click(false)
                 .on_menu_event(|app, e| match e.id.as_ref() {
                     "open" => show(app),
+                    "sharing" => if let Some(n) = NODE.get() { n.update(|c| c.sharing = !c.sharing); },
                     "files" => if let Some(n) = NODE.get() { let d = n.download_dir(); let _ = std::fs::create_dir_all(&d); let _ = app.opener().open_path(d.display().to_string(), None::<&str>); },
                     _ => { LEAVING.store(true, Ordering::SeqCst); app.exit(0) }
                 })
@@ -135,7 +149,9 @@ fn main() {
                     }
                 }
             }
-            WindowEvent::DragDrop(DragDropEvent::Drop { paths, .. }) => if let Some(n) = NODE.get() { n.hand_over(paths.iter().map(|p| p.display().to_string()).collect(), ""); },
+            WindowEvent::DragDrop(DragDropEvent::Enter { paths, .. }) => if let Some(n) = NODE.get() { n.hovering(paths.len()); },
+            WindowEvent::DragDrop(DragDropEvent::Leave) => if let Some(n) = NODE.get() { n.hovering(0); },
+            WindowEvent::DragDrop(DragDropEvent::Drop { paths, .. }) => if let Some(n) = NODE.get() { n.hovering(0); n.hand_over(paths.iter().map(|p| p.display().to_string()).collect(), ""); },
             _ => {}
         })
         .build(tauri::generate_context!())

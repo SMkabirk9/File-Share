@@ -281,7 +281,7 @@ async fn print_from(State(a): State<App>, Extension(c): Extension<Caller>, sid: 
     let (body, len) = if !p.local.is_empty() {
         if !a.owner { return Err(err(403, "owner_only")); }
         let (f, e) = jobs::open_local(&a.n, &p.local)?;
-        (Body::from_stream(api::read_stream(a.n.clone(), f, 0, e.size)), Some(e.size))
+        (Body::from_stream(api::read_stream(a.n.clone(), f, 0, e.size, None)), Some(e.size))
     } else {
         let q = Request::get(format!("/?root={}&path={}", peers::enc(&p.root), peers::enc(&p.path))).body(Body::empty()).unwrap();
         let r = call(&a, &c, sid, &p.peer, "file", q).await?;

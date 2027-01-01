@@ -1,7 +1,8 @@
 <script>
-  import { Printer, Plus, Radar, Smartphone, Lock, Send } from './icons.js'
-  import { s, t, n, go, api, fail, toast } from './store.svelte.js'
+  import { Printer, Plus, Radar, Smartphone, Lock, Send, Pin, PinOn, X } from './icons.js'
+  import { s, t, n, go, api, fail, toast, pin, pinned, sorted, dev } from './store.svelte.js'
   import Glyph from './Glyph.svelte'
+  import Kind from './Kind.svelte'
   let { modes } = $props()
   let busy = $state(false), net = $state(null)
   const owner = $derived(s.me.owner)
@@ -32,9 +33,14 @@
     <div class="fix row wrap"><div class="grow"><b>{t('উইন্ডোজ এখন অন্য ডিভাইসকে ঢুকতে দিচ্ছে না', 'Windows is keeping other devices out')}</b><div>{t('এই নেটওয়ার্ক “Public” করা আছে। বাসা বা অফিসের নিজের নেটওয়ার্ক হলে এটি “Private” করে দিন। উইন্ডোজ একবার অনুমতি চাইবে।', 'This network is set to “Public”. If it is your own home or office network, make it “Private”. Windows asks for permission once.')}</div></div>
       <button class="btn main" disabled={fixing} onclick={open}>{t('Private করুন', 'Make it private')}</button></div>
   {/if}
+  {#if owner && s.st.pins.some((x) => x.root)}
+    <section class="pins" aria-label={t('পিন করা ফোল্ডার', 'Pinned folders')}>{#each s.st.pins.filter((x) => x.root) as x (x.peer + x.root + x.path)}
+      <div class="pn" class:away={!dev(x.peer)}><button class="open" onclick={() => go('d', x.peer, x.root, x.path)}><Kind it={{ name: x.name, dir: true }} /><span class="grow"><b class="cut">{x.name}</b><span class="small dim cut">{dev(x.peer)?.name || t(`${x.at}, এখন বন্ধ`, `${x.at}, off now`)}</span></span></button>
+        <button class="ico" title={t('পিন খুলুন', 'Unpin')} aria-label={t(`${x.name} পিন খুলুন`, `Unpin ${x.name}`)} onclick={() => pin(x.peer, x.root, x.path)}><X size={17} /></button></div>{/each}</section>
+  {/if}
   {#if s.peers.length}
     <div class="grid">
-      {#each s.peers as p (p.id)}
+      {#each sorted() as p (p.id)}
         <div class="card">
           <button class="open" onclick={() => go('d', p.id)}>
             <Glyph {p} w={72} />
@@ -42,6 +48,7 @@
               <span class="small dim st">{#if p.locked}<Lock size={14} />{/if}{p.os === 'android' ? t('ফোন', 'Phone') : p.mode === 'password' && !p.locked ? t('পাসওয়ার্ড দেওয়া আছে', 'Signed in') : modes[p.mode]}</span></span>
           </button>
           <div class="acts">
+            {#if owner}<button class="ico" title={pinned(p.id) ? t('পিন খুলুন', 'Unpin') : t('পিন করুন', 'Pin')} aria-label={pinned(p.id) ? t(`${p.name} পিন খুলুন`, `Unpin ${p.name}`) : t(`${p.name} পিন করুন`, `Pin ${p.name}`)} aria-pressed={!!pinned(p.id)} onclick={() => pin(p.id)}>{#if pinned(p.id)}<PinOn size={19} />{:else}<Pin size={19} />{/if}</button>{/if}
             <button class="ico" title={t('ফাইল বা লেখা পাঠান', 'Send files or text')} aria-label={t(`${p.name}-এ পাঠান`, `Send to ${p.name}`)} disabled={p.receive === 'off'} onclick={() => (s.dlg = { k: 'send', id: p.id })}><Send size={19} /></button>
             {#if p.printers}<button class="ico" title={t('এর প্রিন্টারে প্রিন্ট করুন', 'Print on its printer')} aria-label={t(`${p.name}-এর প্রিন্টারে প্রিন্ট করুন`, `Print on the printer of ${p.name}`)} onclick={() => (s.dlg = { k: 'printfile', to: p.id })}><Printer size={19} /></button>{/if}
           </div>
@@ -72,12 +79,13 @@
 <style>
   .in { max-width: 1080px !important }
   .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(290px, 1fr)); gap: 14px }
-  .card { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; display: flex; align-items: center; padding-right: 8px; }
-  .card:hover { background: var(--tint) }
+  .card { background: var(--panel); box-shadow: var(--hi); border: 1px solid var(--line); border-radius: 12px; display: flex; align-items: center; padding-right: 8px; }
+  .card:hover { border-color: var(--edge) }
   .open { flex: 1; min-width: 0; display: flex; align-items: center; gap: 14px; padding: 14px 6px 14px 16px }
   .nm { display: -webkit-box; -webkit-line-clamp: 2; line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; font-size: 16px; font-weight: 600; line-height: 1.4; overflow-wrap: anywhere }
   .st { display: flex; align-items: center; gap: 5px }
-  .acts { display: flex; flex-direction: column }
+  .acts { display: flex; flex-wrap: wrap; justify-content: flex-end; max-width: 84px }
+  .pins { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 10px } .pn { display: flex; align-items: center; background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding-right: 4px } .pn:hover { border-color: var(--edge) } .pn .open { padding: 9px 4px 9px 14px; gap: 11px } .pn b, .pn .small { display: block } .away { opacity: .6 }
   .none { display: flex; flex-direction: column; gap: 12px; padding: 34px 28px; background: var(--panel); border: 1px dashed var(--ink-3); border-radius: 14px }
   .warn { background: var(--amber-soft); color: var(--amber-ink); font-weight: 600; border-radius: 11px 11px 0 0 }
   .fix { background: var(--amber-soft); border: 1.5px solid var(--amber); border-radius: 14px; padding: 16px 18px }

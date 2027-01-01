@@ -49,6 +49,13 @@ import HardDrive_ from '@fluentui/svg-icons/icons/hard_drive_24_regular.svg?raw'
 import Usb_ from '@fluentui/svg-icons/icons/usb_stick_24_regular.svg?raw'
 import Person_ from '@fluentui/svg-icons/icons/person_home_24_regular.svg?raw'
 import Folder_ from '@fluentui/svg-icons/icons/folder_24_filled.svg?raw'
+import History_ from '@fluentui/svg-icons/icons/history_20_regular.svg?raw'
+import More_ from '@fluentui/svg-icons/icons/chevron_down_20_regular.svg?raw'
+import Share_ from '@fluentui/svg-icons/icons/share_20_regular.svg?raw'
+import People_ from '@fluentui/svg-icons/icons/people_20_regular.svg?raw'
+import User_ from '@fluentui/svg-icons/icons/person_20_regular.svg?raw'
+import Pin_ from '@fluentui/svg-icons/icons/pin_20_regular.svg?raw'
+import PinOn_ from '@fluentui/svg-icons/icons/pin_20_filled.svg?raw'
 
 const of = (svg) => (at, p) => Ic(at, { svg, get size() { return p.size }, get label() { return p['aria-label'] } })
 export const Plus = of(Plus_)
@@ -100,3 +107,10 @@ export const HardDrive = of(HardDrive_)
 export const Usb = of(Usb_)
 export const Person = of(Person_)
 export const Folder = of(Folder_)
+export const History = of(History_)
+export const More = of(More_)
+export const Share = of(Share_)
+export const People = of(People_)
+export const User = of(User_)
+export const Pin = of(Pin_)
+export const PinOn = of(PinOn_)

@@ -1,5 +1,5 @@
 // One shared state, and every call to the program behind this page.
-export const s = $state({ me: null, peers: [], st: null, jobs: [], offers: [], prints: [], log: 0, toasts: [], dlg: null, lost: false, lang: 'bn', theme: 'dark', route: ['home'], drop: null, up: [] })
+export const s = $state({ me: null, peers: [], st: null, jobs: [], offers: [], prints: [], log: 0, toasts: [], dlg: null, lost: false, lang: 'bn', theme: 'auto', route: ['home'], drop: null, over: 0, up: [] })
 
 export const t = (bn, en) => (s.lang === 'en' ? en : bn)
 export const n = (x) => Number(x).toLocaleString(s.lang === 'en' ? 'en-US' : 'bn-BD')
@@ -11,10 +11,15 @@ export function size(b) {
   while (b >= 1000 && i < 4) { b /= 1024; i++ }
   return n(i && b < 10 ? Math.round(b * 10) / 10 : Math.round(b)) + ' ' + u[i]
 }
-export function when(sec) {
+/** "Today", "Yesterday" or the date, for headings. */
+export function day(sec) {
+  const d = new Date(sec * 1000), k = (x) => x.toDateString(), y = new Date(); y.setDate(y.getDate() - 1)
+  return k(d) === k(new Date()) ? t('আজ', 'Today') : k(d) === k(y) ? t('গতকাল', 'Yesterday') : d.toLocaleDateString(s.lang === 'en' ? 'en-GB' : 'bn-BD', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })
+}
+export function when(sec, time) {
   if (!sec) return ''
   const d = new Date(sec * 1000), now = new Date(), l = s.lang === 'en' ? 'en-GB' : 'bn-BD'
-  return d.toDateString() === now.toDateString() ? d.toLocaleTimeString(l, { hour: 'numeric', minute: '2-digit', hour12: true, ...(s.lang === 'en' ? {} : { dayPeriod: 'short' }) })
+  return time || d.toDateString() === now.toDateString() ? d.toLocaleTimeString(l, { hour: 'numeric', minute: '2-digit', hour12: true, ...(s.lang === 'en' ? {} : { dayPeriod: 'short' }) })
     : d.toLocaleDateString(l, { day: 'numeric', month: 'short', year: d.getFullYear() === now.getFullYear() ? undefined : 'numeric' })
 }
 export function left(sec) {
@@ -89,6 +94,7 @@ export function why(e) {
     empty: ['ফোল্ডারটি খালি, পাঠানোর মতো কিছু নেই।', 'The folder is empty, there is nothing to send.'],
     refused: ['ওপাশ থেকে অনুমতি মেলেনি।', 'The other side did not allow it.'],
     started: ['প্রিন্ট শুরু হয়ে গেছে, আর বাতিল করা যাবে না।', 'Printing has started and can no longer be cancelled.'],
+    cannot_delete: ['মোছা যায়নি। ফাইলটি হয়তো অন্য প্রোগ্রামে খোলা আছে।', 'It could not be deleted. Another program may have it open.'],
     no_dialog: ['এখান থেকে ফাইল বাছাই করা যায় না।', 'Files cannot be chosen here.'],
   }[c]
   return m ? t(...m) : t('কাজটি হয়নি। আবার চেষ্টা করুন।', 'That did not work. Try again.') + (typeof i === 'string' ? ` (${i})` : '')
@@ -126,7 +132,7 @@ export function load(k) {
 export async function begin() {
   const me = await api('/x/me')
   s.lang = me.lang; s.theme = me.theme
-  if (!me.owner) { s.lang = localStorage.lang || s.lang; s.theme = localStorage.look || 'dark' }
+  if (!me.owner) { s.lang = localStorage.lang || s.lang; s.theme = localStorage.theme || 'auto' }
   await Promise.all(me.owner ? [get.peers(), get.st(), get.jobs(), get.offers(), get.prints()] : [get.peers()])
   s.me = me
   if (!me.owner) {
@@ -153,9 +159,19 @@ export async function begin() {
     else if (e.t === 'text') { load('offers'); toast(t(`${e.offer.name} একটি লেখা পাঠিয়েছে`, `${e.offer.name} sent a text`), { act: t('পড়ুন', 'Read'), run: () => go('moves') }) }
     else if (e.t === 'usb') toast(t(`নতুন ড্রাইভ: ${e.name}। অন্যদের সঙ্গে শেয়ার করবেন?`, `New drive: ${e.name}. Share it with others?`), { stay: 30000, act: t('শেয়ার করুন', 'Share'), run: () => tell(api('/local/usb', { serial: e.serial, on: true })) })
     else if (e.t === 'dropped') s.drop = e
+    else if (e.t === 'over') s.over = e.n
     else if (e.t === 'all') for (const k in get) load(k)
   }
 }
+
+export const pinned = (peer, root = '', path = '') => s.st?.pins.some((x) => x.peer === peer && x.root === root && x.path === path)
+/** Keeps a device, or a folder on it, at the top. Pressed again, it goes back. */
+export function pin(peer, root = '', path = '', name = '') {
+  const on = !pinned(peer, root, path)
+  return tell(api('/local/pin', { on, pin: { peer, root, path, name: name || dev(peer)?.name || '', at: dev(peer)?.name || '' } }).then(() => toast(on ? t('উপরে পিন করা হয়েছে', 'Pinned to the top') : t('পিন খোলা হয়েছে', 'Unpinned'))))
+}
+/** Pinned devices first, the rest as they were. */
+export const sorted = () => [...s.peers.filter((p) => pinned(p.id)), ...s.peers.filter((p) => !pinned(p.id))]
 
 export async function set(v) { try { await api('/local/settings', v); await get.st(); return true } catch (e) { fail(e); return false } }
 export async function pick(kind) { try { return await api('/local/pick', { kind }) } catch (e) { fail(e); return [] } }

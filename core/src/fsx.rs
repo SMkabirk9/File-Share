@@ -41,7 +41,12 @@ pub enum Loc {
     Ext { x: Arc<dyn External>, uri: String, rel: String },
 }
 
-pub struct Rules { pub show_hidden: bool, pub private: Vec<PathBuf> }
+pub struct Rules {
+    pub show_hidden: bool,
+    pub private: Vec<PathBuf>,
+    /// Things shared with chosen devices only, when the one who asks is not among them.
+    pub barred: Vec<PathBuf>,
+}
 
 const SECRET: &[&str] = &["appdata", ".ssh", ".gnupg", ".aws", ".azure", ".kube", "$recycle.bin", "system volume information"];
 
@@ -70,12 +75,15 @@ fn hidden_attr(m: &std::fs::Metadata) -> bool {
 fn hidden_attr(_: &std::fs::Metadata) -> bool { false }
 
 impl Rules {
-    fn private(&self, full: &Path) -> bool { self.private.iter().any(|p| full.starts_with(p)) }
+    /// A bar counts from its own place downwards. What is shared by itself inside it follows its own choice.
+    fn private(&self, base: &Path, full: &Path) -> bool { self.private.iter().any(|p| full.starts_with(p)) || self.barred.iter().any(|p| full.starts_with(p) && p.starts_with(base)) }
+    /// True when this folder holds something the one who asks may not even see, so it must not be moved or deleted.
+    pub fn holds_hidden(&self, p: &Path) -> bool { self.private.iter().chain(&self.barred).any(|b| b.starts_with(p)) }
 
     /// Both paths must already be canonical, so links and short names cannot dodge the check.
     fn allowed(&self, base: &Path, full: &Path) -> bool {
         let Ok(rest) = full.strip_prefix(base) else { return false };
-        if self.private(full) { return false; }
+        if self.private(base, full) { return false; }
         if self.show_hidden { return true; }
         let mut cur = base.to_path_buf();
         for c in rest.components() {
@@ -106,6 +114,8 @@ impl Loc {
         if !rules.allowed(&base, &full) { bail!(gone()); }
         Ok(Loc::Disk { base, full })
     }
+    /// Where it is on this device, for the history. Android's own addresses mean nothing to a person.
+    pub fn place(&self) -> Vec<String> { match self { Loc::Disk { full, .. } => vec![plain(full)], _ => vec![] } }
     pub fn stat(&self) -> io::Result<Entry> {
         match self {
             Loc::Disk { full, .. } => {
@@ -128,7 +138,7 @@ impl Loc {
                     let Ok(mut m) = e.metadata() else { continue };
                     if !rules.show_hidden && hidden_attr(&m) { continue; }
                     let p = e.path();
-                    if rules.private(&p) { continue; }
+                    if rules.private(base, &p) { continue; }
                     if m.file_type().is_symlink() {
                         // Follow a link only when its target is itself shared.
                         let Ok(t) = std::fs::canonicalize(&p) else { continue };
@@ -179,7 +189,8 @@ pub fn join(a: &str, b: &str) -> String {
 }
 
 /// The roots other devices see for the current mode.
-pub fn roots(c: &Config, phone: bool, x: &Option<Arc<dyn External>>) -> Vec<(RootInfo, String)> {
+pub fn roots(c: &Config, phone: bool, x: &Option<Arc<dyn External>>, sees: &dyn Fn(&Share) -> bool) -> Vec<(RootInfo, String)> {
+    if !c.sharing { return vec![]; }
     let full = !phone && matches!(c.mode, Mode::Open | Mode::Password);
     let mut v = vec![];
     if full {
@@ -194,13 +205,19 @@ pub fn roots(c: &Config, phone: bool, x: &Option<Arc<dyn External>>) -> Vec<(Roo
         }
     }
     if full || phone || c.mode == Mode::Limited {
-        for s in &c.shares {
+        for s in c.shares.iter().filter(|s| sees(s)) {
             // A folder that was deleted, or a drive that was pulled out, is simply not listed.
             let ok = if s.path.contains("://") { x.is_some() } else { Path::new(&s.path).exists() };
             if ok { v.push((RootInfo { id: s.id.clone(), name: s.name.clone(), kind: if s.dir { "folder" } else { "file" }.into(), size: 0, free: 0 }, s.path.clone())); }
         }
     }
     v
+}
+
+/// A path as people write it, without the \\?\ that Windows puts in front of a resolved one.
+pub fn plain(p: &Path) -> String {
+    let s = p.display().to_string();
+    match s.strip_prefix(r"\\?\UNC\") { Some(r) => format!(r"\\{r}"), None => s.strip_prefix(r"\\?\").map(Into::into).unwrap_or(s) }
 }
 
 /// A name from another device, made safe to create here.
@@ -241,7 +258,7 @@ pub fn free_name(p: &Path, taken: &dyn Fn(&Path) -> bool) -> PathBuf {
 #[cfg(test)]
 mod tests {
     use super::*;
-    fn rules() -> Rules { Rules { show_hidden: false, private: vec![] } }
+    fn rules() -> Rules { Rules { show_hidden: false, private: vec![], barred: vec![] } }
 
     #[test]
     fn stays_inside_the_share() {
@@ -264,7 +281,7 @@ mod tests {
         }
         let names: Vec<_> = Loc::disk(&s, "ok", &rules()).unwrap().list(&rules()).unwrap().into_iter().map(|e| e.name).collect();
         assert_eq!(names, ["a.txt"]);
-        let open = Rules { show_hidden: true, private: vec![std::fs::canonicalize(s.join("ok/AppData")).unwrap()] };
+        let open = Rules { show_hidden: true, private: vec![std::fs::canonicalize(s.join("ok/AppData")).unwrap()], barred: vec![] };
         assert!(Loc::disk(&s, "ok/AppData/cookies", &open).is_err());
     }
 

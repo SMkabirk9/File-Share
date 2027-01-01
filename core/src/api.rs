@@ -118,20 +118,50 @@ async fn auth(State(n): State<N>, Extension(c): Extension<Caller>, Json(p): Json
     Ok(Json(json!({"token": t})).into_response())
 }
 
-pub fn find_root(n: &N, id: &str) -> Res<(fsx::RootInfo, String)> {
-    let c = n.cfg.read();
-    fsx::roots(&c, n.phone(), &n.ext).into_iter().find(|r| r.0.id == id).ok_or(err(404, "not_found"))
+/// A share with names on it is for the apps of those devices. A browser cannot prove which device it
+/// runs on, and one that comes in through another PC is not that PC, so browsers never see it.
+pub fn sees(c: &Caller, s: &Share) -> bool { c.kind == Kind::Owner || s.only.is_empty() || (c.kind == Kind::Peer && !c.browser && s.only.iter().any(|k| k.id == c.id)) }
+
+/// The rules for this caller. In the open modes a whole drive is visible, so what is meant for others is cut out of it here.
+pub fn rules(n: &N, c: &Caller) -> fsx::Rules {
+    let mut r = n.rules();
+    let hide: Vec<String> = n.cfg.read().shares.iter().filter(|s| !s.path.contains("://") && !sees(c, s)).map(|s| s.path.clone()).collect();
+    r.barred = hide.iter().filter_map(|p| std::fs::canonicalize(p).ok()).collect();
+    r
 }
 
-pub fn locate(n: &N, root: &str, path: &str) -> Res<(Loc, String)> {
-    let (info, real) = find_root(n, root)?;
+pub fn roots_for(n: &N, c: &Caller) -> Vec<(fsx::RootInfo, String)> {
+    let g = n.cfg.read().clone();
+    fsx::roots(&g, n.phone(), &n.ext, &|s| sees(c, s))
+}
+
+pub fn locate(n: &N, c: &Caller, root: &str, path: &str) -> Res<(Loc, String)> {
+    let (info, real) = roots_for(n, c).into_iter().find(|r| r.0.id == root).ok_or(err(404, "not_found"))?;
     let parts = fsx::split_rel(path)?;
     let name = parts.last().map(|s| s.to_string()).unwrap_or(info.name);
     let loc = match (&n.ext, real.contains("://")) {
         (Some(x), true) => Loc::Ext { x: x.clone(), uri: real, rel: parts.join("/") },
-        _ => Loc::disk(std::path::Path::new(&real), path, &n.rules())?,
+        _ => Loc::disk(std::path::Path::new(&real), path, &rules(n, c))?,
     };
     Ok((loc, name))
+}
+
+/// Asked again whenever a setting changes while something is being read.
+pub type Still = Box<dyn Fn() -> bool + Send>;
+fn still(n: &N, c: &Caller, root: &str, path: &str) -> Option<Still> {
+    if c.kind == Kind::Owner { return None; }
+    let (n, c, root, path) = (n.clone(), c.clone(), root.to_string(), path.to_string());
+    Some(Box::new(move || gate(&n, &c).is_ok() && locate(&n, &c, &root, &path).is_ok()))
+}
+struct Watch { n: N, rev: u64, ok: Option<Still> }
+impl Watch {
+    fn new(n: &N, ok: Option<Still>) -> Watch { Watch { rev: n.rev.load(Ordering::Relaxed), n: n.clone(), ok } }
+    fn check(&mut self) -> std::io::Result<()> {
+        let Some(ok) = &self.ok else { return Ok(()) };
+        let r = self.n.rev.load(Ordering::Relaxed);
+        if r != self.rev { self.rev = r; if !ok() { return Err(std::io::ErrorKind::PermissionDenied.into()); } }
+        Ok(())
+    }
 }
 
 async fn blocking<T: Send + 'static>(f: impl FnOnce() -> Res<T> + Send + 'static) -> Res<T> {
@@ -140,13 +170,13 @@ async fn blocking<T: Send + 'static>(f: impl FnOnce() -> Res<T> + Send + 'static
 
 async fn roots(State(n): State<N>, Extension(c): Extension<Caller>) -> Res {
     gate(&n, &c)?;
-    let v = blocking(move || { let g = n.cfg.read().clone(); Ok(fsx::roots(&g, n.phone(), &n.ext).into_iter().map(|r| r.0).collect::<Vec<_>>()) }).await?;
+    let v = blocking(move || { Ok(roots_for(&n, &c).into_iter().map(|r| r.0).collect::<Vec<_>>()) }).await?;
     Ok(Json(v).into_response())
 }
 
 async fn list(State(n): State<N>, Extension(c): Extension<Caller>, Query(a): Query<At>) -> Res {
     gate(&n, &c)?;
-    let v = blocking(move || { let (l, _) = locate(&n, &a.root, &a.path)?; Ok(l.list(&n.rules())?) }).await?;
+    let v = blocking(move || { let (l, _) = locate(&n, &c, &a.root, &a.path)?; Ok(l.list(&rules(&n, &c))?) }).await?;
     Ok(Json(v).into_response())
 }
 
@@ -170,11 +200,11 @@ fn lines(f: impl FnOnce(&mut dyn FnMut(&Value) -> bool) + Send + 'static) -> Res
 /// Everything inside a folder, one line per file. The last line proves the list is complete.
 async fn tree(State(n): State<N>, Extension(c): Extension<Caller>, Query(a): Query<At>) -> Res {
     gate(&n, &c)?;
-    let (m, r, p) = (n.clone(), a.root.clone(), a.path.clone());
-    let (loc, name) = blocking(move || locate(&m, &r, &p)).await?;
-    n.note(&c.name, "copy", &name);
+    let (m, d, r, p) = (n.clone(), c.clone(), a.root.clone(), a.path.clone());
+    let (loc, name) = blocking(move || locate(&m, &d, &r, &p)).await?;
+    n.log(&c.name, "copy", &name, loc.place());
     Ok(lines(move |out| {
-        let rules = n.rules();
+        let rules = rules(&n, &c);
         let done = loc.walk("", &rules, &mut |rel, _, e: &Entry| out(&json!({"p": rel, "s": e.size, "m": e.mtime, "d": e.dir})));
         if matches!(done, Ok(true)) { out(&json!({"end": true})); }
     }))
@@ -185,16 +215,15 @@ async fn search(State(n): State<N>, Extension(c): Extension<Caller>, Query(a): Q
     let want = a.q.trim().to_lowercase();
     if want.is_empty() { return Err(err(400, "bad_path")); }
     let roots: Vec<String> = if a.root.is_empty() {
-        let g = n.cfg.read().clone();
         // The home folder is on a drive that is searched anyway.
-        let v = fsx::roots(&g, n.phone(), &n.ext);
+        let v = roots_for(&n, &c);
         let drives = v.iter().any(|r| r.0.kind == "drive");
         v.into_iter().filter(|r| !(drives && r.0.kind == "home")).map(|r| r.0.id).collect()
     } else { vec![a.root.clone()] };
     Ok(lines(move |out| {
-        let (rules, start, mut hits) = (n.rules(), Instant::now(), 0);
+        let (rules, start, mut hits) = (rules(&n, &c), Instant::now(), 0);
         for r in roots {
-            let Ok((loc, name)) = locate(&n, &r, &a.path) else { continue };
+            let Ok((loc, name)) = locate(&n, &c, &r, &a.path) else { continue };
             let go = loc.walk("", &rules, &mut |rel, _, e| {
                 if start.elapsed().as_secs() > 30 || hits >= 500 { return false; }
                 let nm = if rel.is_empty() { &name } else { &e.name };
@@ -207,6 +236,12 @@ async fn search(State(n): State<N>, Extension(c): Extension<Caller>, Query(a): Q
             if matches!(go, Ok(false)) { break; }
         }
     }))
+}
+
+/// "a.txt, b.txt, c.txt +4"
+pub fn few<'a>(v: impl ExactSizeIterator<Item = &'a str>) -> String {
+    let more = v.len().saturating_sub(3);
+    v.take(3).collect::<Vec<_>>().join(", ") + &if more > 0 { format!(" +{more}") } else { String::new() }
 }
 
 pub fn etag(e: &Entry) -> String { format!("\"{}-{}\"", e.size, e.mtime) }
@@ -222,15 +257,18 @@ fn range(h: &str, size: u64) -> Option<(u64, u64)> {
     (s <= e && s < size).then(|| (s, e - s + 1))
 }
 
-pub fn read_stream(n: N, f: std::fs::File, start: u64, len: u64) -> impl futures::Stream<Item = std::io::Result<Bytes>> {
+pub fn read_stream(n: N, f: std::fs::File, start: u64, len: u64, ok: Option<Still>) -> impl futures::Stream<Item = std::io::Result<Bytes>> {
     let (tx, rx) = tokio::sync::mpsc::channel(4);
     n.streams.fetch_add(1, Ordering::Relaxed);
     tokio::task::spawn_blocking(move || {
+        let mut w = Watch::new(&n, ok);
         let run = || -> std::io::Result<()> {
             let mut f = f;
             if start > 0 { f.seek(SeekFrom::Start(start))?; }
             let mut left = len;
             while left > 0 {
+                // Turning sharing off, or taking a file off the list, also ends what is being read right now.
+                w.check()?;
                 let want = left.min(BLOCK as u64) as usize;
                 let mut b = Vec::with_capacity(want);
                 (&mut f).take(want as u64).read_to_end(&mut b)?;
@@ -249,12 +287,13 @@ pub fn read_stream(n: N, f: std::fs::File, start: u64, len: u64) -> impl futures
 
 async fn file(State(n): State<N>, Extension(c): Extension<Caller>, Query(a): Query<At>, m: Method, h: HeaderMap) -> Res {
     gate(&n, &c)?;
-    let n2 = n.clone();
-    let (f, e, name) = blocking(move || {
-        let (l, name) = locate(&n2, &a.root, &a.path)?;
+    let (n2, c2) = (n.clone(), c.clone());
+    let ok = still(&n, &c, &a.root, &a.path);
+    let (f, e, name, at) = blocking(move || {
+        let (l, name) = locate(&n2, &c2, &a.root, &a.path)?;
         let e = l.stat()?;
         if e.dir { return Err(err(400, "is_folder")); }
-        Ok((l.open()?, e, name))
+        Ok((l.open()?, e, name, l.place()))
     }).await?;
     let tag = etag(&e);
     // A copy that is being continued must be of the same version of the file.
@@ -266,10 +305,10 @@ async fn file(State(n): State<N>, Extension(c): Extension<Caller>, Query(a): Que
             None => return Ok((StatusCode::RANGE_NOT_SATISFIABLE, [(header::CONTENT_RANGE, format!("bytes */{}", e.size))]).into_response()),
         }
     }
-    if start == 0 && c.kind != Kind::Owner && !h.contains_key("x-fz-job") { n.note(&c.name, "copy", &name); }
+    if start == 0 && c.kind != Kind::Owner && !h.contains_key("x-fz-job") { n.log(&c.name, "copy", &name, at); }
     let mut r = Response::builder().status(st).header(header::CONTENT_LENGTH, len).header(header::ACCEPT_RANGES, "bytes").header(header::ETAG, tag);
     if st == StatusCode::PARTIAL_CONTENT { r = r.header(header::CONTENT_RANGE, format!("bytes {}-{}/{}", start, start + len - 1, e.size)); }
-    Ok(r.body(if m == Method::HEAD { Body::empty() } else { Body::from_stream(read_stream(n, f, start, len)) }).unwrap())
+    Ok(r.body(if m == Method::HEAD { Body::empty() } else { Body::from_stream(read_stream(n, f, start, len, ok)) }).unwrap())
 }
 
 /// Only harmless kinds open in the page. Everything else downloads.
@@ -301,24 +340,27 @@ impl Write for Pipe {
 async fn zip(State(n): State<N>, Extension(c): Extension<Caller>, Query(a): Query<At>) -> Res {
     gate(&n, &c)?;
     let items: Vec<String> = if a.items.is_empty() { vec![a.path.clone()] } else { serde_json::from_str(&a.items).map_err(|_| err(400, "bad_path"))? };
-    let (m, r) = (n.clone(), a.root.clone());
-    let locs = blocking(move || items.iter().map(|p| locate(&m, &r, p)).collect::<Res<Vec<_>>>()).await?;
-    n.note(&c.name, "copy", &locs.iter().map(|l| l.1.clone()).take(3).collect::<Vec<_>>().join(", "));
+    let (m, d, r) = (n.clone(), c.clone(), a.root.clone());
+    let locs = blocking(move || items.iter().map(|p| locate(&m, &d, &r, p).map(|l| (l.0, l.1, p.clone()))).collect::<Res<Vec<_>>>()).await?;
+    n.log(&c.name, "copy", &few(locs.iter().map(|l| l.1.as_str())), locs.iter().flat_map(|l| l.0.place()).collect());
     let (tx, rx) = tokio::sync::mpsc::channel(4);
     n.streams.fetch_add(1, Ordering::Relaxed);
     tokio::task::spawn_blocking(move || {
-        let rules = n.rules();
+        let rules = rules(&n, &c);
         let mut z = zip::ZipWriter::new_stream(Pipe(tx.clone(), vec![]));
         let mut bad: Option<std::io::Error> = None;
-        for (loc, name) in &locs {
+        for (loc, name, p) in &locs {
+            let mut w = Watch::new(&n, still(&n, &c, &a.root, p));
             let _ = loc.walk(name, &rules, &mut |rel, l, e| {
                 let mut one = || -> std::io::Result<()> {
+                    w.check()?;
                     let o = zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Stored).large_file(e.size >= u32::MAX as u64);
                     if e.dir { z.add_directory(rel, o)?; return Ok(()); }
                     // A file that is locked by another program is left out.
                     let Ok(mut f) = l.open() else { return Ok(()) };
                     z.start_file(rel, o)?;
-                    std::io::copy(&mut f, &mut z)?;
+                    let mut b = vec![0u8; BLOCK];
+                    loop { let k = f.read(&mut b)?; if k == 0 { break; } z.write_all(&b[..k])?; w.check()?; }
                     Ok(())
                 };
                 match one() { Ok(()) => true, Err(e) => { bad = Some(e); false } }
@@ -346,9 +388,9 @@ fn disk(l: Loc) -> Res<(std::path::PathBuf, std::path::PathBuf)> { match l { Loc
 
 async fn mkdir(State(n): State<N>, Extension(c): Extension<Caller>, Json(a): Json<Change>) -> Res {
     writable(&n, &c)?;
-    let who = c.name;
+    let who = c.name.clone();
     blocking(move || {
-        let (_, dir) = disk(locate(&n, &a.root, &a.path)?.0)?;
+        let (_, dir) = disk(locate(&n, &c, &a.root, &a.path)?.0)?;
         let p = dir.join(fsx::clean_name(&a.name));
         if p.exists() { return Err(err(409, "exists")); }
         std::fs::create_dir(&p)?;
@@ -360,10 +402,10 @@ async fn mkdir(State(n): State<N>, Extension(c): Extension<Caller>, Json(a): Jso
 
 async fn rename(State(n): State<N>, Extension(c): Extension<Caller>, Json(a): Json<Change>) -> Res {
     writable(&n, &c)?;
-    let who = c.name;
+    let who = c.name.clone();
     blocking(move || {
-        let (base, p) = disk(locate(&n, &a.root, &a.path)?.0)?;
-        if base == p { return Err(err(403, "denied")); }
+        let (base, p) = disk(locate(&n, &c, &a.root, &a.path)?.0)?;
+        if base == p || rules(&n, &c).holds_hidden(&p) { return Err(err(403, "denied")); }
         let to = p.with_file_name(fsx::clean_name(&a.name));
         // On Windows a.txt and A.txt are the same file, and changing only the case is fine.
         let same = to.to_string_lossy().to_lowercase() == p.to_string_lossy().to_lowercase();
@@ -377,10 +419,10 @@ async fn rename(State(n): State<N>, Extension(c): Extension<Caller>, Json(a): Js
 
 async fn delete(State(n): State<N>, Extension(c): Extension<Caller>, Json(a): Json<Change>) -> Res {
     writable(&n, &c)?;
-    let who = c.name;
+    let who = c.name.clone();
     blocking(move || {
-        let (base, p) = disk(locate(&n, &a.root, &a.path)?.0)?;
-        if base == p { return Err(err(403, "denied")); }
+        let (base, p) = disk(locate(&n, &c, &a.root, &a.path)?.0)?;
+        if base == p || rules(&n, &c).holds_hidden(&p) { return Err(err(403, "denied")); }
         #[cfg(not(target_os = "android"))]
         // To the recycle bin, so a mistake can be undone.
         trash::delete(&p).map_err(|e| Fail(StatusCode::INTERNAL_SERVER_ERROR, "io", json!(e.to_string())))?;

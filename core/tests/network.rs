@@ -127,7 +127,7 @@ async fn three_modes_and_no_way_around_them() {
     assert_eq!(a.post(&u("rename"), json!({"root": root, "path": "x_.._b.txt", "name": "a.txt"})).await.0, 200);
     assert_eq!(a.post(&u("rename"), json!({"root": root, "path": "", "name": "x"})).await.0, 403);
     // A stopped share is gone at once.
-    b.own.delete(b.o("/local/share")).header("x-fz", "1").json(&json!({"id": root})).send().await.unwrap();
+    b.own.delete(b.o("/local/share")).header("x-fz", "1").json(&json!({"ids": [root]})).send().await.unwrap();
     assert_eq!(a.get(&u(&format!("file?root={root}&path=a.txt"))).await.0, 404);
 
     // Password: nothing without it, everything with it.
@@ -358,4 +358,131 @@ async fn somebody_else_at_the_same_address() {
     a.n.clients.lock().clear();
     assert_eq!(a.get(&format!("/x/p/{}/roots", b.id())).await.0, 503);
     assert!(b.n.cfg.read().mode == Mode::Limited);
+}
+
+impl Dev {
+    async fn send_as(&self, m: reqwest::Method, p: &str, v: Value) -> (u16, Value) { let r = self.own.request(m, self.o(p)).header("x-fz", "1").json(&v).send().await.unwrap(); let s = r.status().as_u16(); (s, r.json().await.unwrap_or_default()) }
+    async fn names(&self, of: &Dev) -> Vec<String> { let mut v: Vec<String> = self.get(&format!("/x/p/{}/roots", of.id())).await.1.as_array().map(|a| a.iter().map(|r| r["name"].as_str().unwrap().to_string()).collect()).unwrap_or_default(); v.sort(); v }
+}
+
+/// What is shared with one device must be out of reach for every other, on every road there is.
+#[tokio::test(flavor = "multi_thread")]
+async fn shared_with_chosen_devices_only() {
+    let (a, b, c) = (Dev::new("A").await, Dev::new("B").await, Dev::new("C").await);
+    a.know(&b).await; c.know(&b).await;
+    std::fs::create_dir_all(b.path("big/secret/inner")).unwrap();
+    std::fs::create_dir_all(b.path("big/secret/free")).unwrap();
+    std::fs::write(b.path("big/secret/pay.txt"), "pay").unwrap();
+    std::fs::write(b.path("big/secret/free/f.txt"), "free").unwrap();
+    std::fs::write(b.path("big/note.txt"), "note").unwrap();
+    let only = json!([{"id": a.id(), "name": "A"}]);
+    let big = b.share("big").await;
+    assert_eq!(b.post("/local/share", json!({"items": [b.path("big/secret")], "only": only})).await.0, 200);
+    let sec = b.n.cfg.read().shares.last().unwrap().id.clone();
+    assert_eq!(a.names(&b).await, ["big", "secret"]);
+    assert_eq!(c.names(&b).await, ["big"]);
+    let u = |s: &str| format!("/x/p/{}/{s}", b.id());
+    // By its own address, and through the bigger folder that C may see.
+    for (root, at) in [(&sec, ""), (&big, "secret/")] {
+        let at = at.replace('/', "%2F");
+        assert_eq!(a.get(&u(&format!("file?root={root}&path={at}pay.txt"))).await.0, 200);
+        for w in [format!("file?root={root}&path={at}pay.txt"), format!("zip?root={root}&path={at}pay.txt"), format!("tree?root={root}&path={at}"), format!("list?root={root}&path={at}")] {
+            assert_eq!(a.own.get(a.o(&u(&w))).send().await.unwrap().status(), 200, "{w}");
+            if root == &sec || at.is_empty() || !w.contains("&path=&") { assert_eq!(c.get(&u(&w)).await.0, 404, "{w}"); }
+        }
+    }
+    let l = |v: Value| v.as_array().unwrap().iter().map(|e| e["n"].as_str().unwrap().to_string()).collect::<Vec<_>>();
+    assert_eq!(l(c.get(&u(&format!("list?root={big}&path="))).await.1), ["note.txt"]);
+    let text = |d: &Dev, p: String| { let r = d.own.get(d.o(&p)).send(); async move { r.await.unwrap().text().await.unwrap() } };
+    assert!(!text(&c, u(&format!("tree?root={big}&path="))).await.contains("pay"));
+    assert!(!text(&c, u("search?q=pay")).await.contains("pay.txt"));
+    assert!(text(&a, u("search?q=pay")).await.contains("pay.txt"));
+    let z = c.own.get(c.o(&u(&format!("zip?root={big}&path=")))).send().await.unwrap().bytes().await.unwrap();
+    assert!(!zip::ZipArchive::new(std::io::Cursor::new(z)).unwrap().file_names().any(|n| n.unwrap().contains("pay")));
+    // Nor may C move it out of the way, throw it away or write into it.
+    b.set(json!({"allow_write": true})).await;
+    std::fs::create_dir_all(b.path("big/up")).unwrap();
+    std::fs::rename(b.path("big/secret"), b.path("big/up/secret")).unwrap();
+    b.n.update(|g| g.shares[1].path = b.path("big/up/secret").display().to_string());
+    assert_eq!(c.post(&u("rename"), json!({"root": big, "path": "up", "name": "down"})).await.0, 403);
+    assert_eq!(c.post(&u("delete"), json!({"root": big, "path": "up"})).await.0, 403);
+    assert_eq!(c.post(&u("mkdir"), json!({"root": big, "path": "up/secret", "name": "x"})).await.0, 404);
+    assert!(b.path("big/up/secret/pay.txt").exists());
+    // Fully open PC: still not.
+    b.set(json!({"mode": "open"})).await;
+    assert!(!c.names(&b).await.contains(&"secret".to_string()));
+    assert_eq!(c.get(&u(&format!("list?root={big}&path=up%2Fsecret"))).await.0, 404);
+    b.set(json!({"mode": "limited"})).await;
+    // A folder inside it that is shared with everyone by itself follows its own choice.
+    let free = b.share("big/up/secret/free").await;
+    assert_eq!(c.get(&u(&format!("list?root={free}&path="))).await.0, 200);
+    // Browsers see it neither directly nor through the chosen device.
+    for (d, p) in [(&b, b.id()), (&a, b.id())] {
+        let v: Value = d.web.get(d.w(&format!("/x/p/{p}/roots"))).send().await.unwrap().json().await.unwrap();
+        assert!(!v.as_array().unwrap().iter().any(|r| r["name"] == "secret"), "{v}");
+        assert_eq!(d.web.get(d.w(&format!("/x/p/{p}/file?root={big}&path=up%2Fsecret%2Fpay.txt"))).send().await.unwrap().status(), 404);
+    }
+    // Changing one's mind works both ways.
+    assert_eq!(b.send_as(reqwest::Method::PUT, "/local/share", json!({"ids": [sec], "only": []})).await.0, 200);
+    assert_eq!(c.get(&u(&format!("list?root={sec}&path="))).await.0, 200);
+    assert_eq!(b.send_as(reqwest::Method::PUT, "/local/share", json!({"ids": [sec], "only": [{"id": c.id(), "name": "C"}]})).await.0, 200);
+    assert_eq!(a.get(&u(&format!("list?root={sec}&path="))).await.0, 404);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn sharing_switch_list_and_history() {
+    let (a, b) = (Dev::new("A").await, Dev::new("B").await);
+    a.know(&b).await;
+    for i in 0..600 { std::fs::write(b.path(&format!("f{i}.txt")), "x").unwrap(); }
+    let all: Vec<_> = (0..600).map(|i| b.path(&format!("f{i}.txt"))).collect();
+    b.post("/local/share", json!({"items": all})).await;
+    assert_eq!(a.names(&b).await.len(), 600);
+    // Off: nothing to see, the list stays. Taking from others still works.
+    b.set(json!({"sharing": false})).await;
+    assert!(a.names(&b).await.is_empty());
+    assert_eq!(b.get("/local/state").await.1["shares"].as_array().unwrap().len(), 600);
+    b.set(json!({"sharing": true})).await;
+    assert_eq!(a.names(&b).await.len(), 600);
+    // Clearing the list and undoing it. No file is touched.
+    let ids: Vec<_> = b.n.cfg.read().shares.iter().map(|s| s.id.clone()).collect();
+    let back = b.send_as(reqwest::Method::DELETE, "/local/share", json!({"ids": ids})).await.1;
+    assert!(a.names(&b).await.is_empty() && b.path("f599.txt").exists());
+    b.post("/local/share", json!({"back": back})).await;
+    assert_eq!(b.n.cfg.read().shares.iter().map(|s| s.id.clone()).collect::<Vec<_>>(), ids);
+    // Pins.
+    let pin = json!({"peer": a.id(), "root": "r", "path": "p", "name": "P"});
+    for _ in 0..2 { b.post("/local/pin", json!({"on": true, "pin": pin})).await; }
+    assert_eq!(b.get("/local/state").await.1["pins"].as_array().unwrap().len(), 1);
+    b.post("/local/pin", json!({"on": false, "pin": pin})).await;
+    assert_eq!(b.get("/local/state").await.1["pins"], json!([]));
+    // The history says who took what from where, and leads to the file.
+    assert_eq!(a.own.get(a.o(&format!("/x/p/{}/file?root={}&path=", b.id(), ids[7]))).send().await.unwrap().status(), 200);
+    let log = b.get("/local/log").await.1;
+    let row = log.as_array().unwrap().iter().find(|r| r["what"] == "copy").unwrap().clone();
+    assert_eq!((row["who"].as_str(), row["item"].as_str()), (Some("A"), Some("f7.txt")));
+    let f = row["files"][0].as_str().unwrap();
+    assert!(Path::new(f).exists());
+    assert_eq!(b.post("/local/there", json!({"paths": [f, "/nope"]})).await.1, json!([true, false]));
+    // Only what the history names can be deleted from there.
+    std::fs::write(b.path("other.txt"), "x").unwrap();
+    assert_eq!(b.post("/local/trash", json!({"paths": [b.path("other.txt")]})).await.0, 403);
+    b.send_as(reqwest::Method::DELETE, "/local/log", json!({"ids": [row["id"]]})).await;
+    assert!(!b.get("/local/log").await.1.as_array().unwrap().iter().any(|r| r["id"] == row["id"]));
+    b.send_as(reqwest::Method::DELETE, "/local/log", json!({})).await;
+    assert_eq!(b.get("/local/log").await.1, json!([]));
+}
+
+/// Turning sharing off, or taking one file off the list, ends what is being read at that moment.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_running_read_ends_when_the_share_does() {
+    let (a, b) = (Dev::new("A").await, Dev::new("B").await);
+    a.know(&b).await;
+    std::fs::File::create(b.path("big.bin")).unwrap().set_len(3 << 30).unwrap();
+    let id = b.share("big.bin").await;
+    let mut r = a.own.get(a.o(&format!("/x/p/{}/file?root={id}&path=", b.id()))).send().await.unwrap();
+    assert!(r.chunk().await.unwrap().is_some());
+    b.send_as(reqwest::Method::DELETE, "/local/share", json!({"ids": [id]})).await;
+    let mut got = 0u64;
+    let end = loop { match r.chunk().await { Ok(Some(c)) => got += c.len() as u64, Ok(None) => break true, Err(_) => break false } };
+    assert!(!end && got < 2 << 30, "{end} {got}");
 }

@@ -93,6 +93,7 @@ async fn shout(n: N, s: Arc<UdpSocket>) {
 }
 
 pub async fn goodbye(n: &N) {
+    n.save_log();
     if let Ok(s) = open_socket() { let _ = s.writable().await; send_all(&s, &beacon(n, false, true)); }
 }
 

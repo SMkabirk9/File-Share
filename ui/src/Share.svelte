@@ -10,6 +10,7 @@
 </script>
 <div class="page"><div class="in">
   <h1>{t('আমার শেয়ার', 'My shares')}</h1>
+  <div class="set"><Switch label={t('ফাইল শেয়ারিং', 'File sharing')} note={st.sharing ? t('চালু। বন্ধ করলে নিচের তালিকা অক্ষত থাকবে, শুধু অন্যরা কিছু দেখতে পাবে না।', 'On. Turning it off keeps the list below but hides everything from others.') : t('বন্ধ। অন্যরা এখন কোনো ফাইল দেখতে পাচ্ছে না। আপনি অন্যদের ফাইল আগের মতোই নিতে পারবেন।', 'Off. Others see no files now. You can still take files from them.')} on={st.sharing} change={(v) => set({ sharing: v })} /></div>
   {#if !st.phone}
     <section class="sect"><h2>{t('এই পিসি কে দেখতে পারবে?', 'Who can see this PC?')}</h2>
       <Modes value={st.mode} choose={mode} />

@@ -89,8 +89,8 @@ pub fn my_hello(n: &Node, authed: bool) -> Hello {
     let c = n.cfg.read();
     Hello {
         id: n.ident.id.clone(), name: c.name.clone(), os: crate::platform::os().into(),
-        mode: if n.phone() { Mode::Limited } else { c.mode }, locked: !n.phone() && c.mode == Mode::Password && !authed,
-        write: c.allow_write && !n.phone(), receive: c.receive, printers: if n.phone() { 0 } else { c.printers.len() },
+        mode: if !c.sharing { Mode::Unset } else if n.phone() { Mode::Limited } else { c.mode }, locked: c.sharing && !n.phone() && c.mode == Mode::Password && !authed,
+        write: c.sharing && c.allow_write && !n.phone(), receive: c.receive, printers: if n.phone() { 0 } else { c.printers.len() },
         version: crate::VERSION.into(), web: c.allow_browser,
     }
 }
