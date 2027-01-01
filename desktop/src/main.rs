@@ -93,7 +93,8 @@ fn show(app: &AppHandle) {
     let b = WebviewWindowBuilder::new(app, "main", WebviewUrl::External(url)).title("Filezy").inner_size(w, h).min_inner_size(420.0, 520.0).center().data_directory(dir).theme(frame(&n.cfg.read().theme));
     let b = if see_through() {
         use tauri::window::{Effect, EffectsBuilder};
-        b.transparent(true).effects(EffectsBuilder::new().effect(Effect::Acrylic).build())
+        // Without a colour of its own the window lies white under the page, and the glass turns into pale grey.
+        b.transparent(true).background_color(tauri::window::Color(0, 0, 0, 0)).effects(EffectsBuilder::new().effect(Effect::Acrylic).build())
             .initialization_script("new MutationObserver((_, o) => { if (document.documentElement) { document.documentElement.dataset.clear = ''; o.disconnect() } }).observe(document, { childList: true }); if (document.documentElement) document.documentElement.dataset.clear = ''")
     } else { b };
     // The automatic tests drive this window through the browser engine's own debugging port.

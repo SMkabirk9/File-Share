@@ -35,8 +35,28 @@ node tests/windows-app.mjs; $code = $LASTEXITCODE
 Shot 'desktop'
 if ($code) { throw 'the window test failed' }
 node tests/windows-more.mjs; $code = $LASTEXITCODE
-(New-Object -ComObject WScript.Shell).AppActivate('Filezy') | Out-Null; Start-Sleep 2; Shot 'desktop-glass'
-if ($code) { throw 'the second window test failed' }
+if ($code) { Shot 'desktop-glass'; throw 'the second window test failed' }
+# The glass has to stay dark and readable whatever lies behind it, in front or not, and with Windows' transparency off.
+Add-Type 'using System; using System.Runtime.InteropServices; public class Win { [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr h, out R r); [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern IntPtr SendMessageTimeout(IntPtr h, uint m, IntPtr w, string l, uint f, uint t, out IntPtr r); public struct R { public int L, T, Rt, B; } }'
+function Glass($name, $front = $true) {
+  $shell = New-Object -ComObject Shell.Application; $shell.MinimizeAll(); Start-Sleep 1
+  Start-Process $exe; Start-Sleep 3
+  if (-not $front) { (New-Object -ComObject WScript.Shell).SendKeys('^{ESC}'); Start-Sleep 1; (New-Object -ComObject WScript.Shell).SendKeys('{ESC}'); Start-Process explorer.exe $env:ProgramFiles; Start-Sleep 4 }
+  Shot $name
+  $r = New-Object Win+R; [Win]::GetWindowRect((Get-Process Filezy).MainWindowHandle, [ref]$r) | Out-Null
+  $m = [Drawing.Image]::FromFile("$pwd\out\$name.png"); $w = $r.Rt - $r.L; $h = $r.B - $r.T
+  $most = 0; $seen = foreach ($p in @(0.5, 0.75), @(0.9, 0.9), @(0.97, 0.5), @(0.4, 0.93), @(0.6, 0.02)) { $x = [Math]::Min($r.L + [int]($w * $p[0]), $m.Width - 1); $y = [Math]::Min($r.T + [int]($h * $p[1]) + 6, $m.Height - 1); $c = $m.GetPixel($x, $y); if ($p[1] -gt 0.1) { $most = [Math]::Max($most, ($c.R + $c.G + $c.B) / 3) }; "$($c.R),$($c.G),$($c.B)" }
+  $m.Dispose(); "$name $($seen -join ' | ') brightest $([int]$most)"
+  if ($front -and $most -gt 75) { $script:pale = $name }
+}
+function Wallpaper($color) { $w = New-Object Drawing.Bitmap 64, 64; [Drawing.Graphics]::FromImage($w).Clear($color); $w.Save("$env:TEMP\plain.bmp", [Drawing.Imaging.ImageFormat]::Bmp); [Wall]::SystemParametersInfo(20, 0, "$env:TEMP\plain.bmp", 3) | Out-Null; Start-Sleep 2 }
+function Clear($on) { Set-ItemProperty HKCU:\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize EnableTransparency $on; $x = [IntPtr]::Zero; [Win]::SendMessageTimeout([IntPtr]0xffff, 0x1A, [IntPtr]::Zero, 'ImmersiveColorSet', 2, 2000, [ref]$x) | Out-Null; Start-Sleep 2 }
+$pale = ''; Clear 1
+Glass 'desktop-glass'; Glass 'glass-behind' $false
+Wallpaper ([Drawing.Color]::White); Glass 'glass-on-white'
+Wallpaper ([Drawing.Color]::Black); Glass 'glass-on-black'
+Clear 0; Glass 'glass-no-transparency'; Clear 1
+if ($pale) { throw "the glass is pale in $pale" }
 # An administrator's session registers it for everybody, a normal one for that person.
 function Auto { @('HKCU:', 'HKLM:') | ForEach-Object { (Get-ItemProperty "$_\Software\Microsoft\Windows\CurrentVersion\Run" -ErrorAction SilentlyContinue).Filezy } | Where-Object { $_ } }
 "Start-up entry: $(Auto)"; if ("$(Auto)" -notmatch 'Filezy\.exe.*--hidden') { throw 'does not start with Windows' }
