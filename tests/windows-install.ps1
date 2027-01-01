@@ -47,7 +47,8 @@ function Glass($name, $front = $true) {
   $m = [Drawing.Image]::FromFile("$pwd\out\$name.png"); $w = $r.Rt - $r.L; $h = $r.B - $r.T
   $most = 0; $seen = foreach ($p in @(0.5, 0.75), @(0.9, 0.9), @(0.97, 0.5), @(0.4, 0.93), @(0.6, 0.02)) { $x = [Math]::Min($r.L + [int]($w * $p[0]), $m.Width - 1); $y = [Math]::Min($r.T + [int]($h * $p[1]) + 6, $m.Height - 1); $c = $m.GetPixel($x, $y); if ($p[1] -gt 0.1) { $most = [Math]::Max($most, ($c.R + $c.G + $c.B) / 3) }; "$($c.R),$($c.G),$($c.B)" }
   $m.Dispose(); "$name $($seen -join ' | ') brightest $([int]$most)"
-  if ($front -and $most -gt 75) { $script:pale = $name }
+  # Cards are a little lighter than the ground; a white sheet under the window gave 103 on the ground and far more on cards.
+  if ($front -and $most -gt 90) { $script:pale = $name }
 }
 function Wallpaper($color) { $w = New-Object Drawing.Bitmap 64, 64; [Drawing.Graphics]::FromImage($w).Clear($color); $w.Save("$env:TEMP\plain.bmp", [Drawing.Imaging.ImageFormat]::Bmp); [Wall]::SystemParametersInfo(20, 0, "$env:TEMP\plain.bmp", 3) | Out-Null; Start-Sleep 2 }
 function SeeThrough($on) { Set-ItemProperty HKCU:\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize EnableTransparency $on; $x = [IntPtr]::Zero; [Win]::SendMessageTimeout([IntPtr]0xffff, 0x1A, [IntPtr]::Zero, 'ImmersiveColorSet', 2, 2000, [ref]$x) | Out-Null; Start-Sleep 2 }
