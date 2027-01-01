@@ -50,12 +50,12 @@ function Glass($name, $front = $true) {
   if ($front -and $most -gt 75) { $script:pale = $name }
 }
 function Wallpaper($color) { $w = New-Object Drawing.Bitmap 64, 64; [Drawing.Graphics]::FromImage($w).Clear($color); $w.Save("$env:TEMP\plain.bmp", [Drawing.Imaging.ImageFormat]::Bmp); [Wall]::SystemParametersInfo(20, 0, "$env:TEMP\plain.bmp", 3) | Out-Null; Start-Sleep 2 }
-function Clear($on) { Set-ItemProperty HKCU:\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize EnableTransparency $on; $x = [IntPtr]::Zero; [Win]::SendMessageTimeout([IntPtr]0xffff, 0x1A, [IntPtr]::Zero, 'ImmersiveColorSet', 2, 2000, [ref]$x) | Out-Null; Start-Sleep 2 }
-$pale = ''; Clear 1
+function SeeThrough($on) { Set-ItemProperty HKCU:\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize EnableTransparency $on; $x = [IntPtr]::Zero; [Win]::SendMessageTimeout([IntPtr]0xffff, 0x1A, [IntPtr]::Zero, 'ImmersiveColorSet', 2, 2000, [ref]$x) | Out-Null; Start-Sleep 2 }
+$pale = ''; SeeThrough 1
 Glass 'desktop-glass'; Glass 'glass-behind' $false
 Wallpaper ([Drawing.Color]::White); Glass 'glass-on-white'
 Wallpaper ([Drawing.Color]::Black); Glass 'glass-on-black'
-Clear 0; Glass 'glass-no-transparency'; Clear 1
+SeeThrough 0; Glass 'glass-no-transparency'; SeeThrough 1
 if ($pale) { throw "the glass is pale in $pale" }
 # An administrator's session registers it for everybody, a normal one for that person.
 function Auto { @('HKCU:', 'HKLM:') | ForEach-Object { (Get-ItemProperty "$_\Software\Microsoft\Windows\CurrentVersion\Run" -ErrorAction SilentlyContinue).Filezy } | Where-Object { $_ } }
