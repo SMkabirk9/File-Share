@@ -27,7 +27,18 @@ try {
   const dst = join(tmp, 'পেস্ট'); mkdirSync(dst, { recursive: true })
   await p.getByText('খাতা', { exact: true }).click(); await p.getByText('বড়.bin').click({ modifiers: ['Control'] }); await p.keyboard.press('Control+c'); await p.getByText('কপি হয়েছে। এখন যেকোনো ফোল্ডারে').waitFor(); await shot('more-1-copied')
   console.log('formats', ps("Add-Type -AssemblyName System.Windows.Forms; [Windows.Forms.Clipboard]::GetDataObject().GetFormats() -join ', '"))
-  ps(`$f = (New-Object -ComObject Shell.Application).Namespace('${dst}'); $f.Self.InvokeVerb('Paste'); for ($i = 0; $i -lt 120; $i++) { Start-Sleep -Milliseconds 250; [Windows.Forms.Application] | Out-Null; if ((Test-Path '${join(dst, 'বড়.bin')}') -and (Get-Item '${join(dst, 'বড়.bin')}').Length -eq 30000000 -and (Test-Path '${join(dst, 'খাতা/ভেতরে/হিসাব ২.txt')}')) { break } }; Start-Sleep 1`.replace('$f =', 'Add-Type -AssemblyName System.Windows.Forms; $f ='), 90000)
+  execFileSync('cmd.exe', ['/c', 'start', '', 'explorer.exe', dst])
+  console.log(ps(`Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+    Add-Type 'using System; using System.Runtime.InteropServices; public class W { [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h); [DllImport("user32.dll")] public static extern void keybd_event(byte k, byte s, int f, int e); }'
+    $sh = New-Object -ComObject Shell.Application; $w = $null
+    for ($i = 0; $i -lt 60 -and -not $w; $i++) { Start-Sleep -Milliseconds 250; $w = $sh.Windows() | Where-Object { $_.LocationName -eq 'পেস্ট' } | Select-Object -First 1 }
+    if (-not $w) { 'no Explorer window' } else {
+      Start-Sleep 2; [W]::keybd_event(18, 0, 0, 0); [W]::SetForegroundWindow([IntPtr]$w.HWND) | Out-Null; [W]::keybd_event(18, 0, 2, 0); Start-Sleep 1; [W]::keybd_event(27, 0, 0, 0); [W]::keybd_event(27, 0, 2, 0); Start-Sleep 1; [Windows.Forms.SendKeys]::SendWait('^v')
+      for ($i = 0; $i -lt 160; $i++) { Start-Sleep -Milliseconds 250; [Windows.Forms.Application]::DoEvents(); if ((Test-Path '${join(dst, 'বড়.bin')}') -and (Get-Item '${join(dst, 'বড়.bin')}').Length -eq 30000000 -and (Test-Path '${join(dst, 'খাতা/ভেতরে/হিসাব ২.txt')}')) { break } }
+      Start-Sleep 1; 'pasted after ' + $i * 250 + ' ms'
+    }
+    $b = [Windows.Forms.Screen]::PrimaryScreen.Bounds; $m = New-Object Drawing.Bitmap $b.Width, $b.Height; [Drawing.Graphics]::FromImage($m).CopyFromScreen(0, 0, 0, 0, $m.Size); $m.Save((Join-Path '${process.cwd()}' 'out\\more-1b-explorer.png'))
+    if ($w) { $w.Quit() }`, 120000))
   assert.equal(statSync(join(dst, 'বড়.bin')).size, 30e6); assert(readFileSync(join(dst, 'বড়.bin')).equals(Buffer.alloc(30e6, 7))); assert.equal(readFileSync(join(dst, 'খাতা/ভেতরে/হিসাব ২.txt'), 'utf8'), 'দুই'); console.log('PASTE OK')
 
   // Files copied in Explorer, pasted here: to be shared, after a question.
