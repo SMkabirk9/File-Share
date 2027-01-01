@@ -19,7 +19,7 @@
     seen = k
     api('/local/there', { paths: v.map((x) => x.path) }).then((r) => (gone = new Set(v.filter((_, i) => !r[i]).map((x) => x.id))), () => {})
   })
-  async function add(kind) { const v = await pick(kind); const paths = v.map((x) => x.path); if (!v.length) return; if (st.mode === 'unset') tell(api('/local/share', { items: paths })); else s.dlg = { k: 'share', paths } }
+  async function add(kind) { const v = await pick(kind); const paths = v.map((x) => x.path); if (!v.length) return; if (st.mode === 'unset') tell(api('/local/share', { items: paths })); else s.dlg = { k: 'share', paths, names: v.map((x) => x.name) } }
   const flip = (id) => { const v = new Set(sel); v.has(id) ? v.delete(id) : v.add(id); sel = v }
   async function drop(v) {
     try {

@@ -9,8 +9,10 @@
   import Print from './Print.svelte'
   const d = $derived(s.dlg)
   let v = $state(''), err = $state(''), busy = $state(false), text = $state(false), seen, only = $state(null), until = $state(), to = $state([]), paths = $state([])
-  const base = (p) => p.split(/[\\/]/).filter(Boolean).pop() || p
-  $effect(() => { if (d !== seen) { seen = d; to = []; paths = d?.paths || []; err = ''; busy = false; text = false; only = (d?.k === 'aud' ? d.items[0].only : d?.k === 'share' && d.paths.length === 1 ? s.st.shares.find((x) => x.path === d.paths[0])?.only : null) || null; v = d?.k === 'rename' ? d.it.name : '' } })
+  let names = $state([])
+  // On a phone a path says nothing; the name comes with the choice.
+  const base = (p) => (names.length === 1 && names[0]) || (p.includes('://') ? t('এই ফাইল', 'this file') : p.split(/[\\/]/).filter(Boolean).pop() || p)
+  $effect(() => { if (d !== seen) { seen = d; to = []; paths = d?.paths || []; names = d?.names || []; err = ''; busy = false; text = false; only = (d?.k === 'aud' ? d.items[0].only : d?.k === 'share' && d.paths.length === 1 ? s.st.shares.find((x) => x.path === d.paths[0])?.only : null) || null; v = d?.k === 'rename' ? d.it.name : '' } })
   const close = () => { s.dlg?.pick?.(''); s.dlg = null }
   async function run(f, done) { busy = true; err = ''; try { await f(); const th = s.dlg?.then; close(); if (done) toast(done); th?.() } catch (e) { err = why(e); busy = false } }
   async function files(kind) { const id = d.id, x = await pick(kind); if (x.length) { close(); send(id, x.map((y) => y.path)) } }
@@ -19,6 +21,7 @@
   let later = $state('')
   const clash = $derived(s.me?.owner && s.route[0] !== 'moves' ? s.jobs.find((j) => j.state === 'clash') : null)
   let aside = $state('')
+  async function choose(kind) { const v = await pick(kind); paths = v.map((x) => x.path); names = v.map((x) => x.name) }
   const flip = (id) => (to = to.includes(id) ? to.filter((x) => x !== id) : [...to, id])
   const taken = (k, v) => (k === 1 ? t(`“${v[0]}” নামে আগে থেকেই একটি আছে`, `“${v[0]}” is already there`) : t(`${n(k)}টি ফাইল আগে থেকেই আছে`, `${k} files are already there`))
   const deliver = () => run(async () => { if (paths.length) await send(to, paths); else { for (const id of to) await api('/local/text', { peer: id, text: d.text || v }); toast(t('লেখা পাঠানো হয়েছে', 'Text sent')) } })
@@ -50,7 +53,7 @@
     {#key d}<Who bind:only /><Until bind:until />{/key}
     {#if !s.st.sharing}<p class="small amb">{t('ফাইল শেয়ারিং এখন বন্ধ আছে। চালু না করা পর্যন্ত কেউ এটি দেখতে পাবে না।', 'File sharing is off. Nobody sees this until you turn it on.')}</p>
     {:else if s.st.mode === 'password' && !s.st.phone}<p class="small dim">{t('এই পিসিতে পাসওয়ার্ড দেওয়া আছে, তাই দেখতে হলে তাদেরও পাসওয়ার্ড লাগবে।', 'This PC has a password, so they need it too.')}</p>{/if}{@render oops()}
-    {#snippet foot()}{#if d.dropped}<button class="btn left" onclick={() => (s.dlg = { k: 'to', paths: d.paths })}>{t('শেয়ার না করে সরাসরি পাঠান', 'Send instead')}</button>{/if}{@render no()}<button class="btn main" disabled={busy || only?.length === 0} onclick={() => run(() => api('/local/share', { items: d.paths, only: only || [], until: until || 0 }), only ? t(`শেয়ার হয়েছে, পাবে: ${only.map((k) => k.name).join(', ')}`, `Shared with ${only.map((k) => k.name).join(', ')}`) : t('সবার সঙ্গে শেয়ার হয়েছে', 'Shared with everyone'))}>{t('শেয়ার করুন', 'Share')}</button>{/snippet}
+    {#snippet foot()}{#if d.dropped}<button class="btn left" onclick={() => (s.dlg = { k: 'to', paths: d.paths, names })}>{t('শেয়ার না করে সরাসরি পাঠান', 'Send instead')}</button>{/if}{@render no()}<button class="btn main" disabled={busy || only?.length === 0} onclick={() => run(() => api('/local/share', { items: d.paths, only: only || [], until: until || 0 }), only ? t(`শেয়ার হয়েছে, পাবে: ${only.map((k) => k.name).join(', ')}`, `Shared with ${only.map((k) => k.name).join(', ')}`) : t('সবার সঙ্গে শেয়ার হয়েছে', 'Shared with everyone'))}>{t('শেয়ার করুন', 'Share')}</button>{/snippet}
   </Modal>
 {:else if d?.k === 'aud'}
   <Modal title={d.items.length === 1 ? t(`“${d.items[0].name}” কে পাবে?`, `Who gets “${d.items[0].name}”?`) : t(`${n(d.items.length)}টি জিনিস কে পাবে?`, `Who gets these ${d.items.length} items?`)}>
@@ -60,15 +63,15 @@
 {:else if d?.k === 'to'}
   <Modal title={paths.length === 1 ? t(`“${base(paths[0])}” কোথায় পাঠাবেন?`, `Send “${base(paths[0])}” to…`) : paths.length ? t(`${n(paths.length)}টি জিনিস কোথায় পাঠাবেন?`, `Send ${paths.length} items to…`) : d.text || text ? t('লেখাটি কোথায় পাঠাবেন?', 'Send this text to…') : t('কী পাঠাবেন?', 'What will you send?')}>
     {#if !paths.length && !d.text && !text}<div class="col">
-      <button class="btn big" onclick={async () => (paths = (await pick('send')).map((x) => x.path))}><FileUp size={20} />{t('ফাইল বেছে নিন', 'Choose files')}</button>
-      <button class="btn big" onclick={async () => (paths = (await pick('sendfolder')).map((x) => x.path))}><FolderUp size={20} />{t('পুরো ফোল্ডার বেছে নিন', 'Choose a whole folder')}</button>
+      <button class="btn big" onclick={() => choose('send')}><FileUp size={20} />{t('ফাইল বেছে নিন', 'Choose files')}</button>
+      <button class="btn big" onclick={() => choose('sendfolder')}><FolderUp size={20} />{t('পুরো ফোল্ডার বেছে নিন', 'Choose a whole folder')}</button>
       <button class="btn big" onclick={() => { text = true; v = '' }}><MessageSquareText size={20} />{t('লেখা বা লিংক লিখুন', 'Write text or a link')}</button></div>
     {:else}
       {#if text}<textarea class="field" bind:value={v} aria-label={t('লেখা', 'Text')} placeholder={t('লেখা বা লিংক', 'Text or link')}></textarea>{/if}
       <div class="devs">{#each sorted().filter((p) => p.receive !== 'off') as p (p.id)}{@const on = to.includes(p.id)}<button class="dv" role="checkbox" aria-checked={on} onclick={() => flip(p.id)}><span class="ck" class:on>{#if on}<Check size={14} />{/if}</span><Glyph {p} w={30} /><span class="grow cut">{p.name}</span></button>{:else}<p class="dim">{t('এখন কোনো ডিভাইস পাওয়া যাচ্ছে না।', 'No device can be reached now.')}</p>{/each}</div>
       <p class="small dim">{t('একসাথে যত খুশি ডিভাইস বেছে নিতে পারেন।', 'Choose as many devices as you like.')}</p>
     {/if}{@render oops()}
-    {#snippet foot()}{#if paths.length && d.dropped && !s.me.phone}<button class="btn left" onclick={() => (s.dlg = { k: 'share', paths, dropped: true })}>{t('না পাঠিয়ে শেয়ার করে রাখুন', 'Share instead')}</button>{/if}{@render no()}{#if paths.length || d.text || text}<button class="btn main" disabled={busy || !to.length || (!paths.length && !d.text && !v.trim())} onclick={deliver}>{to.length > 1 ? t(`${n(to.length)}টি ডিভাইসে পাঠান`, `Send to ${to.length} devices`) : t('পাঠান', 'Send')}</button>{/if}{/snippet}
+    {#snippet foot()}{#if paths.length && d.dropped && !s.me.phone}<button class="btn left" onclick={() => (s.dlg = { k: 'share', paths, names, dropped: true })}>{t('না পাঠিয়ে শেয়ার করে রাখুন', 'Share instead')}</button>{/if}{@render no()}{#if paths.length || d.text || text}<button class="btn main" disabled={busy || !to.length || (!paths.length && !d.text && !v.trim())} onclick={deliver}>{to.length > 1 ? t(`${n(to.length)}টি ডিভাইসে পাঠান`, `Send to ${to.length} devices`) : t('পাঠান', 'Send')}</button>{/if}{/snippet}
   </Modal>
 {:else if d?.k === 'taken'}
   <Modal title={taken(d.count, d.names)} close={close}>
