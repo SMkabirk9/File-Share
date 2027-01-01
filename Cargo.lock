@@ -1097,7 +1097,7 @@ dependencies = [
 
 [[package]]
 name = "filezy"
-version = "1.1.0"
+version = "1.1.1"
 dependencies = [
  "filezy-core",
  "parking_lot",
@@ -1117,7 +1117,7 @@ dependencies = [
 
 [[package]]
 name = "filezy-android"
-version = "1.1.0"
+version = "1.1.1"
 dependencies = [
  "base64 0.22.1",
  "filezy-core",
@@ -1128,7 +1128,7 @@ dependencies = [
 
 [[package]]
 name = "filezy-core"
-version = "1.1.0"
+version = "1.1.1"
 dependencies = [
  "anyhow",
  "argon2",

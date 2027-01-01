@@ -33,9 +33,9 @@
 }
 /* Something soft for the glass to lie on: plain light and shadow, drawn once. */
 :root[data-glass] body { background: radial-gradient(60% 70% at 88% -8%, #6f747e, transparent), radial-gradient(55% 60% at 40% 108%, #5a5e67, transparent), radial-gradient(40% 50% at -6% 30%, #4b4f58, transparent), linear-gradient(160deg, #2c2e33, #1d1e21) fixed }
-/* On Windows 11 the desktop itself lies behind the window. */
-:root[data-glass][data-clear] { --bg: rgba(18, 19, 23, .55) }
-:root[data-glass][data-clear] body { background: none }
+/* On Windows 11 the desktop itself lies behind the window. The same light and shadow stays, thinner, so it looks right where Windows shows no blur too. */
+:root[data-glass][data-clear] { --bg: rgba(20, 21, 25, .2) }
+:root[data-glass][data-clear] body { background: radial-gradient(60% 70% at 88% -8%, rgba(125, 131, 143, .5), transparent), radial-gradient(55% 60% at 40% 108%, rgba(104, 109, 120, .45), transparent), radial-gradient(40% 50% at -6% 30%, rgba(85, 90, 101, .35), transparent), linear-gradient(160deg, rgba(28, 30, 35, .5), rgba(14, 15, 17, .68)) fixed }
 * { box-sizing: border-box; -webkit-tap-highlight-color: transparent }
 html, body, #app { height: 100%; margin: 0 }
 body { overflow: hidden }

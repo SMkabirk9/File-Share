@@ -37,12 +37,17 @@ impl Native for Shell {
         #[cfg(windows)]
         { static LANG: std::sync::Mutex<String> = std::sync::Mutex::new(String::new()); let mut l = LANG.lock().unwrap(); if *l != c.lang { *l = c.lang.clone(); win::menu(label(&c.lang)); } }
         if let Some(i) = SHARING.get() { let _ = i.set_checked(c.sharing); }
-        if let Some(w) = self.0.get_webview_window("main") { let _ = w.set_theme(frame(&c.theme)); }
+        if let Some(w) = self.0.get_webview_window("main") { let _ = w.set_theme(frame(&c.theme)); title(&w, &c.theme); }
     }
 }
 
 fn bn() -> bool { NODE.get().map(|n| n.cfg.read().lang != "en").unwrap_or(true) }
 fn t<'a>(b: &'a str, e: &'a str) -> &'a str { if bn() { b } else { e } }
+
+#[cfg(windows)]
+fn title(w: &tauri::WebviewWindow, theme: &str) { if let Ok(h) = w.hwnd() { win::bar(windows::Win32::Foundation::HWND(h.0), theme == "glass"); } }
+#[cfg(not(windows))]
+fn title(_: &tauri::WebviewWindow, _: &str) {}
 
 fn frame(v: &str) -> Option<tauri::Theme> { match v { "dark" | "glass" => Some(tauri::Theme::Dark), "light" => Some(tauri::Theme::Light), _ => None } }
 
@@ -112,6 +117,7 @@ fn show(app: &AppHandle) {
         } })
         .on_new_window(move |u, _| { if matches!(u.scheme(), "http" | "https") { let _ = app2.opener().open_url(u.as_str(), None::<&str>); } NewWindowResponse::Deny })
         .build();
+    if let Ok(w) = &r { title(w, &n.cfg.read().theme); }
     if let Err(e) = r { app.dialog().message(format!("{e}")).title("Filezy").show(|_| {}); }
 }
 

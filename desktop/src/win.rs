@@ -1,11 +1,17 @@
 //! Two ways into Filezy from other programs: its line in Explorer's right-click menu, and its own printer.
 use filezy_core::{platform::{hidden, wide}, N};
 use std::path::{Path, PathBuf};
-use windows::{core::{HSTRING, PCWSTR, PWSTR}, Win32::{Foundation::*, Security::{Authorization::*, *}, Storage::FileSystem::*, System::{Registry::*, Threading::*}}};
+use windows::{core::{HSTRING, PCWSTR, PWSTR}, Win32::{Foundation::*, Graphics::Dwm::{DwmSetWindowAttribute, DWMWA_CAPTION_COLOR}, Security::{Authorization::*, *}, Storage::FileSystem::*, System::{Registry::*, Threading::*}}};
 
 fn text(key: &str, name: &str, v: &str) {
     let w = wide(v);
     unsafe { let _ = RegSetKeyValueW(HKEY_CURRENT_USER, &HSTRING::from(key), &HSTRING::from(name), REG_SZ.0, Some(w.as_ptr() as _), (w.len() * 2) as u32); }
+}
+
+/// Gives the title bar the colour of the glass under it, or Windows' own colour again. Windows 10 ignores this.
+pub fn bar(h: HWND, glass: bool) {
+    let c: u32 = if glass { 0x002f2b2a } else { 0xffff_ffff };
+    unsafe { let _ = DwmSetWindowAttribute(h, DWMWA_CAPTION_COLOR, &c as *const u32 as _, 4); }
 }
 
 /// "Send with Filezy" for files and folders, for this person only. Written at every start, so a moved program is found again.
