@@ -18,6 +18,7 @@ export async function device(name, { drives = '', pick = {}, env = {} } = {}) {
   const cookie = (await fetch(line.owner, { redirect: 'manual' })).headers.get('set-cookie').split(';')[0]
   const d = { ...line, name, dir, home: join(dir, 'home'), web: `http://127.0.0.1:${line.web}`, stop: () => p.kill() }
   d.call = async (path, body, method) => { const r = await fetch(o.origin + path, { method: method || (body === undefined ? 'GET' : 'POST'), headers: { cookie, 'x-fz': '1', 'content-type': 'application/json' }, body: body === undefined ? undefined : JSON.stringify(body) }); return r.json() }
+  d.get = async (path) => { const r = await fetch(o.origin + path, { headers: { cookie } }); return [r.status, Buffer.from(await r.arrayBuffer())] }
   d.know = (x) => d.call('/local/add', { addr: `127.0.0.1:${x.port}` })
   return d
 }

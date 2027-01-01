@@ -5,13 +5,18 @@ import android.app.PendingIntent
 import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
+import android.graphics.Bitmap
+import android.graphics.Point
 import android.media.MediaScannerConnection
 import android.net.Uri
+import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.provider.DocumentsContract
 import android.provider.DocumentsContract.Document
 import android.provider.OpenableColumns
+import android.util.Base64
+import android.util.Size
 import android.webkit.MimeTypeMap
 import android.widget.Toast
 import androidx.core.app.NotificationCompat
@@ -19,6 +24,7 @@ import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.FileProvider
 import org.json.JSONArray
 import org.json.JSONObject
+import java.io.ByteArrayOutputStream
 import java.io.File
 import java.util.concurrent.ConcurrentHashMap
 
@@ -81,6 +87,16 @@ class Bridge(private val ctx: Context) {
         val u = Uri.parse(uri)
         val d = if (tree(u)) DocumentsContract.buildDocumentUriUsingTree(u, (find(u, rel) ?: return@quiet null).id) else u
         ctx.contentResolver.openFileDescriptor(d, "r")?.detachFd()?.toString()
+    }
+
+    /** A small JPEG of a photo or video, in letters. */
+    fun thumb(uri: String, rel: String): String? = quiet {
+        val u = Uri.parse(uri)
+        val d = if (tree(u)) DocumentsContract.buildDocumentUriUsingTree(u, (find(u, rel) ?: return@quiet null).id) else u
+        val b = if (Build.VERSION.SDK_INT >= 29) ctx.contentResolver.loadThumbnail(d, Size(320, 320), null) else DocumentsContract.getDocumentThumbnail(ctx.contentResolver, d, Point(320, 320), null) ?: return@quiet null
+        val o = ByteArrayOutputStream()
+        b.compress(Bitmap.CompressFormat.JPEG, 78, o)
+        Base64.encodeToString(o.toByteArray(), Base64.NO_WRAP)
     }
 
     /** Shows the system's file chooser and waits for the answer. */

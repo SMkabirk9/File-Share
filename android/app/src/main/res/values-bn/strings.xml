@@ -10,6 +10,7 @@
     <string name="wrote">%1$s একটি লেখা পাঠিয়েছে</string>
     <string name="came">%1$s থেকে ফাইল এসেছে</string>
     <string name="copied">“%1$s” কপি হয়েছে</string>
+    <string name="noprint">প্রিন্ট হয়নি। প্রিন্টারের পিসি চালু আছে কি না দেখুন।</string>
     <string name="noapp">এই ফোনের কোনো অ্যাপ ফাইলটি খুলতে পারে না</string>
     <string name="failed">Filezy চালু করা যায়নি</string>
 </resources>

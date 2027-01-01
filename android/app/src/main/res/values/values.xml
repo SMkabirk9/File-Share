@@ -12,6 +12,7 @@
     <string name="wrote">%1$s sent a text</string>
     <string name="came">Files arrived from %1$s</string>
     <string name="copied">“%1$s” copied</string>
+    <string name="noprint">The printer could not print this. Check that its PC is on.</string>
     <string name="noapp">No app on this phone can open this file</string>
     <string name="failed">Filezy could not start</string>
 </resources>

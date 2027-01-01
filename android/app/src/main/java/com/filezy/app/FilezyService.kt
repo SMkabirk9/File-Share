@@ -5,6 +5,7 @@ import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.Service
+import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.net.wifi.WifiManager
@@ -52,8 +53,7 @@ class FilezyService : Service() {
         wifi = w.createWifiLock(if (Build.VERSION.SDK_INT >= 29) WifiManager.WIFI_MODE_FULL_LOW_LATENCY else WifiManager.WIFI_MODE_FULL_HIGH_PERF, "filezy").apply { setReferenceCounted(false) }
         awake = getSystemService(PowerManager::class.java).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "filezy:copy").apply { setReferenceCounted(false) }
         Thread {
-            val name = Settings.Global.getString(contentResolver, "device_name") ?: Build.MODEL
-            url.complete(try { Engine.start(filesDir.path, name, Bridge(applicationContext)) } catch (e: Throwable) { "!$e" })
+            engine(applicationContext)
         }.start()
         main.post(object : Runnable {
             override fun run() {
@@ -72,5 +72,15 @@ class FilezyService : Service() {
         }.start()
     }
 
-    companion object { val url = CompletableFuture<String>() }
+    companion object {
+        val url = CompletableFuture<String>()
+        /** Starts the engine, once. Also used by the print menu while the app itself is off. */
+        @Synchronized fun engine(ctx: Context): String {
+            if (!url.isDone) {
+                val name = Settings.Global.getString(ctx.contentResolver, "device_name") ?: Build.MODEL
+                url.complete(try { Engine.start(ctx.filesDir.path, name, Bridge(ctx)) } catch (e: Throwable) { "!$e" })
+            }
+            return url.get()
+        }
+    }
 }

@@ -23,6 +23,7 @@ impl Bridge {
 }
 
 impl External for Bridge {
+    fn thumb(&self, uri: &str, rel: &str) -> Option<Vec<u8>> { use base64::Engine; base64::engine::general_purpose::STANDARD.decode(self.text("thumb", uri, rel)?).ok() }
     fn stat(&self, uri: &str, rel: &str) -> io::Result<Entry> { serde_json::from_str(&self.text("stat", uri, rel).ok_or_else(lost)?).map_err(|_| lost()) }
     fn list(&self, uri: &str, rel: &str) -> io::Result<Vec<Entry>> { serde_json::from_str(&self.text("list", uri, rel).ok_or_else(lost)?).map_err(|_| lost()) }
     fn open(&self, uri: &str, rel: &str) -> io::Result<File> {
