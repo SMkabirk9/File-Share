@@ -1,6 +1,6 @@
 <script>
   import { onMount } from 'svelte'
-  import { Plus, ArrowDownUp, Settings, FolderOpen, Smartphone, Printer, X, House } from 'lucide-svelte'
+  import { Plus, ArrowDownUp, Settings, FolderOpen, Smartphone, Printer, X, House } from './icons.js'
   import { s, t, n, begin, readRoute, go, dev, why, send } from './store.svelte.js'
   import Glyph from './Glyph.svelte'
   import Home from './Home.svelte'
@@ -25,7 +25,7 @@
   let sys = $state(dark.matches)
   dark.addEventListener('change', () => (sys = dark.matches))
   $effect(() => {
-    document.documentElement.toggleAttribute('data-dark', s.theme === 'dark' || (s.theme === 'auto' && sys))
+    document.documentElement.toggleAttribute('data-dark', s.theme === 'dark' || (s.theme === 'system' && sys))
     document.documentElement.lang = s.lang
   })
   const owner = $derived(s.me?.owner)
@@ -63,18 +63,18 @@
           {/if}
         </button>
         <div class="list">
-          {#if owner}<button class="it" class:on={page === 'home'} onclick={() => go('home')}><House size={20} strokeWidth={1.8} /><span class="grow">{t('সব ডিভাইস', 'All devices')}</span><span class="small num">{n(others.length)}</span></button>{/if}
+          {#if owner}<button class="it" class:on={page === 'home'} onclick={() => go('home')}><House size={20} /><span class="grow">{t('সব ডিভাইস', 'All devices')}</span><span class="small num">{n(others.length)}</span></button>{/if}
           {#each others as p (p.id)}
             <button class="it dev" class:on={page === 'd' && s.route[1] === p.id} onclick={() => go('d', p.id)}>
               <Glyph {p} w={34} /><span class="grow"><span class="cut b">{p.name}</span></span>
-              {#if p.printers}<Printer size={16} strokeWidth={1.8} aria-label={t('প্রিন্টার আছে', 'Has a printer')} />{/if}
+              {#if p.printers}<Printer size={16} aria-label={t('প্রিন্টার আছে', 'Has a printer')} />{/if}
             </button>
           {/each}
         </div>
         <div class="end">
-          <button class="it" class:on={page === 'moves'} onclick={() => go('moves')}><ArrowDownUp size={20} strokeWidth={1.8} /><span class="grow">{owner ? t('আদান-প্রদান', 'Transfers') : t('পাঠানো ফাইল', 'Sent files')}</span>{#if asks.length}<span class="pin ask">{n(asks.length)}</span>{:else if moving}<span class="pin">{n(moving)}</span>{/if}</button>
-          {#if owner && !s.me.phone}<button class="it" onclick={() => (s.dlg = { k: 'phone' })}><Smartphone size={20} strokeWidth={1.8} /><span class="grow">{t('ফোন যুক্ত করুন', 'Connect a phone')}</span></button>{/if}
-          <button class="it" class:on={page === 'prefs'} onclick={() => go('prefs')}><Settings size={20} strokeWidth={1.8} /><span class="grow">{t('সেটিংস', 'Settings')}</span></button>
+          <button class="it" class:on={page === 'moves'} onclick={() => go('moves')}><ArrowDownUp size={20} /><span class="grow">{owner ? t('আদান-প্রদান', 'Transfers') : t('পাঠানো ফাইল', 'Sent files')}</span>{#if asks.length}<span class="pin ask">{n(asks.length)}</span>{:else if moving}<span class="pin">{n(moving)}</span>{/if}</button>
+          {#if owner && !s.me.phone}<button class="it" onclick={() => (s.dlg = { k: 'phone' })}><Smartphone size={20} /><span class="grow">{t('ফোন যুক্ত করুন', 'Connect a phone')}</span></button>{/if}
+          <button class="it" class:on={page === 'prefs'} onclick={() => go('prefs')}><Settings size={20} /><span class="grow">{t('সেটিংস', 'Settings')}</span></button>
         </div>
       </nav>
     {/if}
@@ -113,30 +113,29 @@
   .mid { height: 100%; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; text-align: center; padding: 24px }
   .app { height: 100%; display: flex }
   .app.narrow { flex-direction: column }
-  .side { width: 268px; flex: none; display: flex; flex-direction: column; background: var(--side, #0d3a31); color: #dcebe6; --glyph: #06241d; padding: 12px }
+  .side { width: 268px; flex: none; display: flex; flex-direction: column; background: var(--side); border-right: 1px solid var(--line); color: var(--ink-2); padding: 12px }
   .me { display: flex; align-items: center; gap: 12px; padding: 10px; border-radius: 12px; margin-bottom: 10px }
-  .me b { display: block; font-size: 17px; color: #fff } .me .small { color: #a9cbc1; display: block }
-  .me:hover, .it:hover { background: rgba(255, 255, 255, .07) }
-  .me.on, .it.on { background: rgba(255, 255, 255, .14); color: #fff }
-  .side :focus-visible { outline-color: #8fd8c2 }
+  .me b { display: block; font-size: 16px; color: var(--ink) } .me .small { color: var(--ink-2); display: block }
+  .me:hover, .it:hover { background: var(--sink) }
+  .me.on, .it.on { background: var(--tint); color: var(--ink) }
   .list { flex: 1; overflow: auto; min-height: 0; margin: 0 -4px; padding: 0 4px }
   .it { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 42px; padding: 5px 12px; border-radius: 10px }
   .it.dev { padding-left: 8px; min-height: 46px } .b { display: block }
-  .num { color: #a9cbc1 }
-  .end { border-top: 1px solid rgba(255, 255, 255, .14); padding-top: 10px; margin-top: 10px }
-  .pin { min-width: 22px; padding: 0 7px; border-radius: 11px; background: #8fd8c2; color: #06241d; font-weight: 600; font-size: 13px; text-align: center; line-height: 22px }
-  .pin.ask, i.ask { background: var(--turmeric) }
+  .num { color: var(--ink-3) }
+  .end { border-top: 1px solid var(--line); padding-top: 10px; margin-top: 10px }
+  .pin { min-width: 22px; padding: 0 7px; border-radius: 11px; background: var(--accent); color: var(--on-accent); font-weight: 600; font-size: 13px; text-align: center; line-height: 22px }
+  .pin.ask, i.ask { background: var(--amber); color: #1c1d20 }
   main { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column }
   .view { flex: 1; min-height: 0 }
-  .lost { background: var(--turmeric-soft); color: var(--turmeric-ink); padding: 8px 18px; font-weight: 600 }
-  .tabs { display: flex; background: var(--panel); border-top: 1px solid var(--line); padding: 6px 4px calc(6px + env(safe-area-inset-bottom)) }
+  .lost { background: var(--amber-soft); color: var(--amber-ink); padding: 8px 18px; font-weight: 600 }
+  .tabs { display: flex; background: var(--side); border-top: 1px solid var(--line); padding: 6px 4px calc(6px + env(safe-area-inset-bottom)) }
   .tabs button { flex: 1; min-width: 0; min-height: 50px; display: flex; flex-direction: column; align-items: center; justify-content: center; font-size: 12.5px; color: var(--ink-2); gap: 1px }
-  .tabs .on { color: var(--pine); font-weight: 600 }
-  .rel { position: relative } .rel i { position: absolute; top: -3px; right: -6px; width: 10px; height: 10px; border-radius: 50%; background: var(--pine) }
+  .tabs .on { color: var(--accent); font-weight: 600 }
+  .rel { position: relative } .rel i { position: absolute; top: -3px; right: -6px; width: 10px; height: 10px; border-radius: 50%; background: var(--accent) }
   .toasts { position: fixed; z-index: 60; right: 20px; bottom: 20px; display: flex; flex-direction: column; gap: 8px; width: min(400px, calc(100vw - 24px)) }
-  .toast { display: flex; align-items: center; gap: 12px; padding: 11px 8px 11px 16px; border-radius: 12px; background: #14312a; color: #fff; box-shadow: var(--shade); animation: up .18s; overflow-wrap: anywhere }
-  .toast.badt { background: #7d1a14 }
-  .act { color: #ffd277; font-weight: 600; padding: 6px 8px; white-space: nowrap } .tx { padding: 8px; opacity: .8 }
+  .toast { display: flex; align-items: center; gap: 12px; padding: 11px 8px 11px 16px; border-radius: 10px; background: #3a3b40; border: 1px solid rgba(255, 255, 255, .1); color: #f4f4f6; box-shadow: var(--shade); animation: up .18s; overflow-wrap: anywhere }
+  .toast.badt { background: #6d2722 }
+  .act { color: #f0cf85; font-weight: 600; padding: 6px 8px; white-space: nowrap } .tx { padding: 8px; opacity: .8 }
   @keyframes up { from { transform: translateY(12px); opacity: 0 } }
   @media (max-width: 760px) { .toasts { right: 12px; bottom: calc(80px + env(safe-area-inset-bottom)) }
     /* A question opens from the bottom of a phone's screen; notes must not cover its words. */

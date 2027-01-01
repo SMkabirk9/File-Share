@@ -1,5 +1,5 @@
 <script>
-  import { Pause, Play, X, FolderOpen, Copy, RotateCw, Printer, ArrowDown, ArrowUp, Trash2 } from 'lucide-svelte'
+  import { Pause, Play, X, FolderOpen, Copy, RotateCw, Printer, ArrowDown, ArrowUp, Trash2 } from './icons.js'
   import { s, t, n, size, when, left, api, tell, why, toast } from './store.svelte.js'
   const owner = $derived(s.me.owner)
   const act = (id, what) => tell(api(`/local/jobs/${id}/${what}`, {}))
@@ -66,8 +66,8 @@
 </div></div>
 <style>
   .j { gap: 10px; padding-right: 8px } .nm { gap: 10px; align-items: baseline } .nm b { flex: 0 1 auto } .who { flex: 1 1 auto } .bar { margin: 5px 0 4px }
-  .dir { width: 36px; height: 36px; border-radius: 10px; background: var(--sink); display: grid; place-items: center; color: var(--pine) }
-  .ask { background: var(--turmeric-soft); border: 1.5px solid var(--turmeric); border-radius: 12px; padding: 16px 18px; display: flex; flex-direction: column; gap: 12px }
+  .dir { width: 36px; height: 36px; border-radius: 10px; background: var(--sink); display: grid; place-items: center; color: var(--accent) }
+  .ask { background: var(--amber-soft); border: 1.5px solid var(--amber); border-radius: 12px; padding: 16px 18px; display: flex; flex-direction: column; gap: 12px }
   .txt { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 160px; overflow: auto }
   .none { padding: 34px 28px; border: 1px dashed var(--ink-3); border-radius: 14px; background: var(--panel); display: flex; flex-direction: column; gap: 8px }
 </style>

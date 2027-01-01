@@ -54,7 +54,7 @@ pub struct Config {
 impl Default for Config {
     fn default() -> Self {
         Config {
-            name: String::new(), lang: "bn".into(), theme: "auto".into(), mode: Mode::Unset, pw_hash: String::new(),
+            name: String::new(), lang: "bn".into(), theme: "dark".into(), mode: Mode::Unset, pw_hash: String::new(),
             shares: vec![], usb_shared: vec![], usb_ignored: vec![], allow_write: false, show_hidden: false,
             allow_browser: true, receive: Receive::Ask, trusted: vec![], blocked: vec![], printers: vec![],
             download_dir: String::new(), autostart: true, sessions: vec![], peer_tokens: HashMap::new(), manual_peers: vec![],
@@ -66,8 +66,9 @@ impl Config {
     pub fn load(dir: &Path) -> Config {
         for f in ["config.json", "config.json.bak"] {
             if let Ok(s) = std::fs::read(dir.join(f)) {
-                match serde_json::from_slice(&s) {
-                    Ok(c) => return c,
+                match serde_json::from_slice::<Config>(&s) {
+                    // 1.0 wrote "auto" without being asked; "system" is now the choice a person makes.
+                    Ok(mut c) => { if c.theme == "auto" { c.theme = "dark".into() } return c }
                     Err(_) => { let _ = std::fs::copy(dir.join(f), dir.join(format!("{f}.broken"))); }
                 }
             }

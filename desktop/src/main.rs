@@ -21,10 +21,21 @@ impl Native for Shell {
         v.unwrap_or_default().into_iter().filter_map(|p| p.into_path().ok()).map(|p| p.display().to_string()).collect()
     }
     fn autostart(&self, on: bool) { let a = self.0.autolaunch(); let _ = if on { a.enable() } else { a.disable() }; }
+    fn theme(&self, v: &str) { if let Some(w) = self.0.get_webview_window("main") { let _ = w.set_theme(frame(v)); } }
 }
 
 fn bn() -> bool { NODE.get().map(|n| n.cfg.read().lang != "en").unwrap_or(true) }
 fn t<'a>(b: &'a str, e: &'a str) -> &'a str { if bn() { b } else { e } }
+
+fn frame(v: &str) -> Option<tauri::Theme> { match v { "dark" => Some(tauri::Theme::Dark), "light" => Some(tauri::Theme::Light), _ => None } }
+
+/// Windows 11 (22H2 and later) blurs what is behind a window by itself, at no cost to this program. Older ones get plain grey.
+fn see_through() -> bool {
+    #[cfg(windows)]
+    { let v = windows_version::OsVersion::current(); v.major > 10 || v.build >= 22621 }
+    #[cfg(not(windows))]
+    false
+}
 
 fn show(app: &AppHandle) {
     if let Some(w) = app.get_webview_window("main") { let _ = w.unminimize(); let _ = w.show(); let _ = w.set_focus(); return; }
@@ -35,7 +46,12 @@ fn show(app: &AppHandle) {
     // Small laptop screens (1366 x 768) must fit the whole window above the taskbar.
     let (mut w, mut h) = (1180.0f64, 760.0f64);
     if let Ok(Some(m)) = app.primary_monitor() { let a = m.work_area().size.to_logical::<f64>(m.scale_factor()); w = w.min(a.width - 24.0).max(420.0); h = h.min(a.height - 48.0).max(520.0); }
-    let b = WebviewWindowBuilder::new(app, "main", WebviewUrl::External(url)).title("Filezy").inner_size(w, h).min_inner_size(420.0, 520.0).center().data_directory(dir);
+    let b = WebviewWindowBuilder::new(app, "main", WebviewUrl::External(url)).title("Filezy").inner_size(w, h).min_inner_size(420.0, 520.0).center().data_directory(dir).theme(frame(&n.cfg.read().theme));
+    let b = if see_through() {
+        use tauri::window::{Effect, EffectsBuilder};
+        b.transparent(true).effects(EffectsBuilder::new().effect(Effect::Acrylic).build())
+            .initialization_script("new MutationObserver((_, o) => { if (document.documentElement) { document.documentElement.dataset.glass = ''; o.disconnect() } }).observe(document, { childList: true }); if (document.documentElement) document.documentElement.dataset.glass = ''")
+    } else { b.background_color(tauri::window::Color(42, 43, 47, 255)) };
     // The automatic tests drive this window through the browser engine's own debugging port.
     #[cfg(windows)]
     let b = match std::env::var("FILEZY_TEST_PORT").ok().and_then(|p| p.parse::<u16>().ok()) {

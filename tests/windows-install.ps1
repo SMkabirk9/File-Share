@@ -16,6 +16,13 @@ if (-not (Test-Path $exe)) { throw 'not installed' }
 if (-not (Test-Path "$env:ProgramFiles\Filezy\pdfium.dll")) { throw 'pdfium.dll is missing' }
 $rule = netsh advfirewall firewall show rule name=Filezy verbose | Out-String; $rule
 if ($rule -notmatch 'Filezy\.exe') { throw 'no firewall rule' }
+# Something colourful behind the window, so the picture shows whether it can be seen through.
+Add-Type -AssemblyName System.Drawing
+$w = New-Object Drawing.Bitmap 1920, 1080; $g = [Drawing.Graphics]::FromImage($w)
+$g.FillRectangle((New-Object Drawing.Drawing2D.LinearGradientBrush (New-Object Drawing.Point 0, 0), (New-Object Drawing.Point 1920, 1080), ([Drawing.Color]::SteelBlue), ([Drawing.Color]::DarkOrange)), 0, 0, 1920, 1080); $w.Save("$env:TEMP\wall.bmp", [Drawing.Imaging.ImageFormat]::Bmp)
+Add-Type 'using System.Runtime.InteropServices; public class Wall { [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern bool SystemParametersInfo(int a, int b, string c, int d); }'
+[Wall]::SystemParametersInfo(20, 0, "$env:TEMP\wall.bmp", 3) | Out-Null
+Set-ItemProperty HKCU:\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize EnableTransparency 1 -ErrorAction SilentlyContinue
 $env:FILEZY_TEST_PORT = '9333'
 $t = Get-Date; Start-Process $exe
 $ready = $false
@@ -23,6 +30,7 @@ while (-not $ready -and ((Get-Date) - $t).TotalSeconds -lt 60) { try { Invoke-We
 if (-not $ready) { Shot 'no-window'; Get-CimInstance Win32_Process | Where-Object Name -match 'Filezy|msedgewebview2' | ForEach-Object { $_.Name + ' ' + $_.CommandLine }; throw 'the window does not answer' }
 "Window ready after {0:N1} s" -f ((Get-Date) - $t).TotalSeconds
 node tests/windows-app.mjs; $code = $LASTEXITCODE
+(New-Object -ComObject WScript.Shell).AppActivate('Filezy') | Out-Null; Start-Sleep 1; "Windows build $([Environment]::OSVersion.Version.Build)"
 Shot 'desktop'
 if ($code) { throw 'the window test failed' }
 # An administrator's session registers it for everybody, a normal one for that person.

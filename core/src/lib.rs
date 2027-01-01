@@ -37,6 +37,8 @@ pub trait Native: Send + Sync {
     /// "files" and "folder" are to be shared, "send" and "sendfolder" are read once. Blocks until the person has chosen; empty when they close the dialog.
     fn pick(&self, kind: &str) -> Vec<String>;
     fn autostart(&self, _on: bool) {}
+    /// "dark", "light" or "system": the frame around the page follows it.
+    fn theme(&self, _v: &str) {}
     /// Open a copied file. False when this system has no own way to do it.
     fn open(&self, _path: &str) -> bool { false }
 }

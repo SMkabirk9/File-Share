@@ -1,6 +1,6 @@
 <script>
   import { onMount } from 'svelte'
-  import { X, ChevronLeft, ChevronRight, Download, Printer, Copy } from 'lucide-svelte'
+  import { X, ChevronLeft, ChevronRight, Download, Printer, Copy } from './icons.js'
   import { s, t, n, url, KIND, canPrint, copy, why } from './store.svelte.js'
   let { id, it = $bindable(), all } = $props()
   const k = $derived(KIND(it.name)), src = $derived(url(id, it))
@@ -49,13 +49,13 @@
   {#if i >= 0 && i < all.length - 1}<button class="nav rr" onclick={() => step(1)} aria-label={t('পরেরটি', 'Next')}><ChevronRight size={28} /></button>{/if}
 </div>
 <style>
-  .v { position: fixed; inset: 0; z-index: 40; background: #0c1413; color: #eef5f2; display: flex; flex-direction: column; outline: none }
-  header { padding: 8px 12px; gap: 8px; background: #14211e } .ico { color: #dcebe6 } .ico:hover { background: #2a3d38; color: #fff } .no { color: #a9bdb7 }
+  .v { position: fixed; inset: 0; z-index: 40; background: #161719; color: #f0f0f2; display: flex; flex-direction: column; outline: none }
+  header { padding: 8px 12px; gap: 8px; background: #232427 } .ico { color: #cfd1d6 } .ico:hover { background: #3a3c41; color: #fff } .no { color: #b4b6bc }
   .stage { flex: 1; min-height: 0; display: grid; place-items: center; overflow: auto }
   img, video { max-width: 100%; max-height: 100%; object-fit: contain } .stage > img, .stage > video { width: auto; height: auto; max-height: calc(100vh - 58px) } audio { width: min(520px, 90vw) }
   iframe { width: 100%; height: 100%; border: 0; background: #fff }
-  pre { width: 100%; height: 100%; margin: 0; padding: 20px 24px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; background: var(--panel); color: var(--ink); font: 14px/1.6 Consolas, 'Nirmala UI', monospace; align-self: stretch }
+  pre { width: 100%; height: 100%; margin: 0; padding: 20px 24px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; background: var(--bg); color: var(--ink); font: 14px/1.6 Consolas, 'Nirmala UI', monospace; align-self: stretch }
   p { padding: 24px; text-align: center }
-  .nav { position: absolute; top: 50%; margin-top: -24px; width: 48px; height: 48px; border-radius: 50%; background: rgba(20, 33, 30, .75); display: grid; place-items: center } .nav:hover { background: #2a3d38 } .l { left: 12px } .rr { right: 12px }
+  .nav { position: absolute; top: 50%; margin-top: -24px; width: 48px; height: 48px; border-radius: 50%; background: rgba(35, 36, 39, .8); display: grid; place-items: center } .nav:hover { background: #3a3c41 } .l { left: 12px } .rr { right: 12px }
   @media (max-width: 760px) { .nav { display: none } }
 </style>

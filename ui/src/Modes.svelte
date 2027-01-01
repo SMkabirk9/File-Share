@@ -14,7 +14,7 @@
   {/each}
 </div>
 <style>
-  .m { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; --glyph: #23423a }
-  button { display: flex; flex-direction: column; gap: 6px; padding: 18px; border-radius: 14px; border: 1.5px solid var(--line); background: var(--panel) } button:hover { border-color: var(--ink-3) } .on, .on:hover { border-color: var(--pine); background: var(--pine-soft); box-shadow: inset 0 0 0 1px var(--pine) } b { font-size: 16px; line-height: 1.35 }
+  .m { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; }
+  button { display: flex; flex-direction: column; gap: 6px; padding: 18px; border-radius: 14px; border: 1.5px solid var(--line); background: var(--panel) } button:hover { border-color: var(--ink-3) } .on, .on:hover { border-color: var(--accent); background: var(--tint); box-shadow: inset 0 0 0 1px var(--accent) } b { font-size: 16px; line-height: 1.35 }
   @media (max-width: 700px) { .m { grid-template-columns: 1fr } }
 </style>

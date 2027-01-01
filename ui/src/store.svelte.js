@@ -1,5 +1,5 @@
 // One shared state, and every call to the program behind this page.
-export const s = $state({ me: null, peers: [], st: null, jobs: [], offers: [], prints: [], log: 0, toasts: [], dlg: null, lost: false, lang: 'bn', theme: 'auto', route: ['home'], drop: null, up: [] })
+export const s = $state({ me: null, peers: [], st: null, jobs: [], offers: [], prints: [], log: 0, toasts: [], dlg: null, lost: false, lang: 'bn', theme: 'dark', route: ['home'], drop: null, up: [] })
 
 export const t = (bn, en) => (s.lang === 'en' ? en : bn)
 export const n = (x) => Number(x).toLocaleString(s.lang === 'en' ? 'en-US' : 'bn-BD')
@@ -126,7 +126,7 @@ export function load(k) {
 export async function begin() {
   const me = await api('/x/me')
   s.lang = me.lang; s.theme = me.theme
-  if (!me.owner) { s.lang = localStorage.lang || s.lang; s.theme = localStorage.theme || 'auto' }
+  if (!me.owner) { s.lang = localStorage.lang || s.lang; s.theme = localStorage.look || 'dark' }
   await Promise.all(me.owner ? [get.peers(), get.st(), get.jobs(), get.offers(), get.prints()] : [get.peers()])
   s.me = me
   if (!me.owner) {

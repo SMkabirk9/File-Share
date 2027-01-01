@@ -1,6 +1,6 @@
 <script>
   import { onMount } from 'svelte'
-  import { FileUp, FolderUp, MessageSquareText, Copy } from 'lucide-svelte'
+  import { FileUp, FolderUp, MessageSquareText, Copy } from './icons.js'
   import { s, t, n, size, api, at, q, dev, why, fail, toast, set, pick, send, upload, tell, canPrint } from './store.svelte.js'
   import Modal from './Modal.svelte'
   import Glyph from './Glyph.svelte'

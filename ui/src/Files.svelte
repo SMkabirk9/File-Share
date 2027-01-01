@@ -1,5 +1,5 @@
 <script>
-  import { ArrowLeft, Search, X, LayoutGrid, List, Download, Printer, Send, FolderPlus, Pencil, Trash2, ChevronRight, Lock, Copy, Check, RefreshCw, Upload, FolderInput } from 'lucide-svelte'
+  import { ArrowLeft, Search, X, LayoutGrid, List, Download, Printer, Send, FolderPlus, Pencil, Trash2, ChevronRight, Lock, Copy, Check, RefreshCw, Upload, FolderInput } from './icons.js'
   import { untrack } from 'svelte'
   import { s, t, n, size, when, api, stream, at, q, go, dev, why, fail, toast, tell, copy, pick, send, upload, url, KIND, canShow, canPrint } from './store.svelte.js'
   import Glyph from './Glyph.svelte'
@@ -173,7 +173,7 @@
           <!-- svelte-ignore a11y_no_static_element_interactions -->
           <div class={grid ? 'g' : 'r'} class:on class:cur={k === cur} style:height="{rh}px" role="option" aria-selected={on} tabindex="-1"
             onclick={(e) => click(e, i, k)} ondblclick={() => !narrow && enter(i)} onkeydown={() => {}} ontouchstart={() => hold(i, k)} ontouchend={drop} ontouchmove={drop} oncontextmenu={(e) => { if (narrow) e.preventDefault() }}>
-            {#if can(i)}<button class="ck" class:on aria-label={t(`${i.name} বাছাই করুন`, `Select ${i.name}`)} aria-pressed={on} onclick={(e) => { e.stopPropagation(); flip(i, k) }} ondblclick={(e) => e.stopPropagation()}>{#if on}<Check size={14} strokeWidth={3} />{/if}</button>{:else}<span class="ck no"></span>{/if}
+            {#if can(i)}<button class="ck" class:on aria-label={t(`${i.name} বাছাই করুন`, `Select ${i.name}`)} aria-pressed={on} onclick={(e) => { e.stopPropagation(); flip(i, k) }} ondblclick={(e) => e.stopPropagation()}>{#if on}<Check size={14} />{/if}</button>{:else}<span class="ck no"></span>{/if}
             {#if grid && KIND(i.name) === 'image' && !i.dir && i.size < 25e6}<img class="th" loading="lazy" decoding="async" alt="" src={url(id, i)} />{:else}<span class="ic"><Kind it={i} w={grid ? 52 : 25} /></span>{/if}
             <span class="nm"><span class="cut2">{i.name}</span>
               {#if i.where}<span class="small dim cut">{i.where}</span>
@@ -210,22 +210,22 @@
 {#if show}<Viewer {id} bind:it={show} all={rows.filter((r) => !r.dir && canShow(KIND(r.name)))} />{/if}
 
 <style>
-  .files { height: 100%; display: flex; flex-direction: column; background: var(--panel) }
+  .files { height: 100%; display: flex; flex-direction: column }
   header { padding: 12px 20px 10px; border-bottom: 1px solid var(--line); display: flex; flex-direction: column; gap: 10px }
   .top { gap: 8px } .tools { gap: 6px }
   .crumbs { display: flex; align-items: center; gap: 2px; color: var(--ink-3); overflow: hidden }
   .crumbs button { display: flex; align-items: center; gap: 8px; padding: 5px 7px; border-radius: 8px; color: var(--ink-2); flex-shrink: 1; max-width: 300px; min-width: 34px } .crumbs button:hover { background: var(--sink) } .crumbs .last { color: var(--ink); font-weight: 600; flex-shrink: .3 }
   .find { display: flex; align-items: center; gap: 9px; background: var(--sink); border: 1px solid var(--line); border-radius: 10px; padding: 0 6px 0 12px; height: 42px; color: var(--ink-2) }
-  .find:focus-within { border-color: var(--pine) } .find input { flex: 1; min-width: 0; border: 0; background: none; outline: none; color: var(--ink) } .find input::-webkit-search-cancel-button { display: none } .find input::placeholder { color: var(--ink-3) }
+  .find:focus-within { border-color: var(--accent) } .find input { flex: 1; min-width: 0; border: 0; background: none; outline: none; color: var(--ink) } .find input::-webkit-search-cancel-button { display: none } .find input::placeholder { color: var(--ink-3) }
   .cl { padding: 6px }
-  .srt { height: 42px; border-radius: 10px; border: 1px solid var(--line); background: var(--panel); padding: 0 8px; max-width: 130px } .srt option { background: var(--panel) }
+  .srt { height: 42px; border-radius: 10px; border: 1px solid var(--line); background: var(--panel); padding: 0 8px; max-width: 130px }
   .scroll { flex: 1; overflow: auto; min-height: 0; outline: none; position: relative; overscroll-behavior: contain }
   .all { position: relative } .win { position: absolute; inset: 0 0 auto 0 }
   .r { display: grid; grid-template-columns: 22px 30px minmax(0, 1fr) 130px 90px; gap: 12px; align-items: center; padding: 0 24px; cursor: default; user-select: none; -webkit-user-select: none }
-  .r:not(.head):hover { background: var(--sink) } .r.on, .g.on { background: var(--pine-soft) !important } .cur { box-shadow: inset 0 0 0 1.5px var(--pine) }
+  .r:not(.head):hover { background: var(--sink) } .r.on, .g.on { background: var(--tint) !important } .cur { box-shadow: inset 0 0 0 1px var(--edge) }
   .head { height: 32px; font-size: 13px; color: var(--ink-2); border-bottom: 1px solid var(--line) }
-  .sz { text-align: right }
-  .ck { width: 20px; height: 20px; border-radius: 6px; border: 1.5px solid var(--ink-3); display: grid; place-items: center; color: transparent; background: var(--panel) } .ck.on { background: var(--pine); border-color: var(--pine); color: var(--on-pine) } .ck.no { visibility: hidden }
+  .sz { text-align: right } .ic { display: grid; place-items: center }
+  .ck { width: 20px; height: 20px; border-radius: 6px; border: 1.5px solid var(--edge); display: grid; place-items: center; color: transparent } .ck.on { background: var(--accent); border-color: var(--accent); color: var(--on-accent) } .ck.no { visibility: hidden }
   .nm { min-width: 0; display: flex; flex-direction: column } .r .cut2 { overflow: hidden; text-overflow: ellipsis; white-space: nowrap } .r .nm { line-height: 1.35 }
   .use { display: flex; align-items: center; gap: 10px } .use .bar { width: 120px }
   .grid .win { display: grid; grid-template-columns: repeat(var(--c), minmax(0, 1fr)); padding: 0 12px }
@@ -233,8 +233,8 @@
   .g .ck { position: absolute; top: 10px; left: 10px; opacity: 0 } .g:hover .ck, .g .ck.on, .g .ck:focus-visible { opacity: 1 }
   .th { width: 100%; height: 90px; object-fit: cover; border-radius: 8px; background: var(--sink) } .g .ic { height: 90px; display: grid; place-items: center }
   .g .nm { width: 100% } .g .cut2 { display: -webkit-box; -webkit-line-clamp: 2; line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; font-size: 13px; line-height: 1.3; overflow-wrap: anywhere }
-  .state { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; padding: 30px 24px; text-align: center; --glyph: #23423a } .state .field { max-width: 300px; text-align: center; font-size: 18px } .state p { max-width: 440px } .state.in { position: absolute; inset: 0; pointer-events: none }
-  .act { display: flex; align-items: center; gap: 8px; padding: 10px 20px; border-top: 1px solid var(--line); background: var(--panel); box-shadow: 0 -6px 20px rgba(8, 40, 33, .07) }
+  .state { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; padding: 30px 24px; text-align: center; } .state .field { max-width: 300px; text-align: center; font-size: 18px } .state p { max-width: 440px } .state.in { position: absolute; inset: 0; pointer-events: none }
+  .act { display: flex; align-items: center; gap: 8px; padding: 10px 20px; border-top: 1px solid var(--line); background: var(--panel);  }
   .note { padding: 6px 24px; background: var(--sink); color: var(--ink-2) }
   @media (max-width: 760px) {
     header { padding: 8px 10px } .r { grid-template-columns: 24px 30px minmax(0, 1fr); padding: 0 14px } .act { padding: 8px 10px calc(8px + env(safe-area-inset-bottom)) } .ck { width: 22px; height: 22px } .use .bar { width: 70px } .srt { max-width: 92px } .g .ck { opacity: 1 }

@@ -64,6 +64,7 @@ async fn settings(State(n): State<N>, Json(s): Json<Set>) -> Res {
     if let Some(d) = &s.download_dir {
         if !d.is_empty() && (!Path::new(d).is_absolute() || std::fs::create_dir_all(d).is_err()) { return Err(err(400, "bad_folder")); }
     }
+    let look = s.theme.clone();
     let hash = match &s.password {
         Some(p) if p.chars().count() < 4 => return Err(err(400, "short")),
         Some(p) => { let p = p.clone(); Some(tokio::task::spawn_blocking(move || api::hash_password(&p)).await.map_err(|_| err(500, "io"))?) }
@@ -86,6 +87,7 @@ async fn settings(State(n): State<N>, Json(s): Json<Set>) -> Res {
         if let Some(v) = s.autostart { c.autostart = v; }
     });
     if let (Some(v), Some(x)) = (s.autostart, &n.native) { x.autostart(v); }
+    if let (Some(v), Some(x)) = (look, &n.native) { x.theme(&v); }
     ok()
 }
 

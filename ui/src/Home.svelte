@@ -1,5 +1,5 @@
 <script>
-  import { Printer, Plus, Radar, Smartphone, Lock, Send } from 'lucide-svelte'
+  import { Printer, Plus, Radar, Smartphone, Lock, Send } from './icons.js'
   import { s, t, n, go, api, fail, toast } from './store.svelte.js'
   import Glyph from './Glyph.svelte'
   let { modes } = $props()
@@ -72,15 +72,15 @@
 <style>
   .in { max-width: 1080px !important }
   .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(290px, 1fr)); gap: 14px }
-  .card { background: var(--panel); border: 1px solid var(--line); border-radius: 14px; display: flex; align-items: center; padding-right: 8px; --glyph: #23423a }
-  .card:hover { border-color: var(--pine) }
+  .card { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; display: flex; align-items: center; padding-right: 8px; }
+  .card:hover { background: var(--tint) }
   .open { flex: 1; min-width: 0; display: flex; align-items: center; gap: 14px; padding: 14px 6px 14px 16px }
-  .nm { display: -webkit-box; -webkit-line-clamp: 2; line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; font-size: 17px; font-weight: 600; line-height: 1.35; overflow-wrap: anywhere }
+  .nm { display: -webkit-box; -webkit-line-clamp: 2; line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; font-size: 16px; font-weight: 600; line-height: 1.4; overflow-wrap: anywhere }
   .st { display: flex; align-items: center; gap: 5px }
   .acts { display: flex; flex-direction: column }
   .none { display: flex; flex-direction: column; gap: 12px; padding: 34px 28px; background: var(--panel); border: 1px dashed var(--ink-3); border-radius: 14px }
-  .warn { background: var(--turmeric-soft); color: var(--turmeric-ink); font-weight: 600; border-radius: 11px 11px 0 0 }
-  .fix { background: var(--turmeric-soft); border: 1.5px solid var(--turmeric); border-radius: 14px; padding: 16px 18px }
+  .warn { background: var(--amber-soft); color: var(--amber-ink); font-weight: 600; border-radius: 11px 11px 0 0 }
+  .fix { background: var(--amber-soft); border: 1.5px solid var(--amber); border-radius: 14px; padding: 16px 18px }
   .fix .grow { flex-basis: 320px }
   @media (max-width: 760px) { header h1 { flex-basis: 100% } .grid { grid-template-columns: 1fr } }
 </style>

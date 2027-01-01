@@ -6,7 +6,7 @@
   $effect(() => { if (st) name = st.name })
   $effect(() => { s.log; if (owner) api('/local/log').then((v) => (log = v)).catch(() => {}) })
   function lang(v) { if (owner) set({ lang: v }); else { s.lang = localStorage.lang = v } }
-  function theme(v) { if (owner) set({ theme: v }); else { s.theme = localStorage.theme = v } }
+  function theme(v) { if (owner) set({ theme: v }); else { s.theme = localStorage.look = v } }
   async function where() { const v = await pick('folder'); if (v[0]) set({ download_dir: v[0].path }) }
   const did = $derived({ copy: t('কপি বা দেখেছে', 'copied or viewed'), view: t('দেখেছেন', 'viewed'), login: t('পাসওয়ার্ড দিয়ে ঢুকেছে', 'signed in'), wrong_password: t('ভুল পাসওয়ার্ড দিয়েছে', 'entered a wrong password'), print: t('প্রিন্ট দিয়েছে', 'printed'), received: t('পাঠিয়েছে', 'sent'), text: t('লেখা পাঠিয়েছে', 'sent a text'), mkdir: t('ফোল্ডার বানিয়েছে', 'made a folder'), rename: t('নাম বদলেছে', 'renamed'), delete: t('মুছেছে', 'deleted') })
   const known = (id) => s.peers.find((p) => p.id === id)
@@ -17,10 +17,10 @@
   <section class="sect"><div class="set">
     {#if owner}<div><label class="q"><span>{t('অন্যরা এই নামে দেখবে', 'Name others see')}</span><input class="field" bind:value={name} maxlength="40" onblur={() => name.trim() && name.trim() !== st.name && set({ name })} onkeydown={(e) => e.key === 'Enter' && e.target.blur()} /></label></div>{/if}
     <div class="two"><label class="q"><span>{t('ভাষা', 'Language')}</span><select class="field" value={s.lang} onchange={(e) => lang(e.target.value)}><option value="bn">বাংলা</option><option value="en">English</option></select></label>
-      <label class="q"><span>{t('রং', 'Appearance')}</span><select class="field" value={s.theme} onchange={(e) => theme(e.target.value)}><option value="auto">{t('সিস্টেমের মতো', 'Same as system')}</option><option value="light">{t('আলো', 'Light')}</option><option value="dark">{t('গাঢ়', 'Dark')}</option></select></label></div>
+      <label class="q"><span>{t('রং', 'Appearance')}</span><select class="field" value={s.theme} onchange={(e) => theme(e.target.value)}><option value="system">{t('সিস্টেমের মতো', 'Same as system')}</option><option value="light">{t('আলো', 'Light')}</option><option value="dark">{t('গাঢ়', 'Dark')}</option></select></label></div>
     {#if owner}
       <div class="row wrap"><div class="grow"><div>{t('কপি করা ফাইল এখানে জমা হয়', 'Copied files are kept in')}</div><div class="small dim brk">{st.download_dir}</div></div><button class="btn" onclick={() => tell(api('/local/open', {}))}>{t('খুলুন', 'Open')}</button>{#if !st.phone}<button class="btn" onclick={where}>{t('বদলান', 'Change')}</button>{/if}</div>
-      <div><label class="q"><span>{t('কেউ ফাইল পাঠালে', 'When someone sends files')}</span><select class="field" value={st.receive} onchange={(e) => set({ receive: e.target.value })}><option value="ask">{t('প্রতিবার আমাকে জিজ্ঞাসা করবে', 'Ask me every time')}</option><option value="auto">{t('নিজে থেকেই গ্রহণ করবে', 'Accept by itself')}</option><option value="off">{t('কিছু গ্রহণ করবে না', 'Accept nothing')}</option></select></label></div>
+      <div><label class="q"><span>{t('কেউ ফাইল পাঠালে', 'When someone sends files')}</span><select class="field" value={st.receive} onchange={(e) => set({ receive: e.target.value })}><option value="ask">{t('প্রতিবার আমাকে জিজ্ঞাসা করবে', 'Ask me every time')}</option><option value="system">{t('নিজে থেকেই গ্রহণ করবে', 'Accept by itself')}</option><option value="off">{t('কিছু গ্রহণ করবে না', 'Accept nothing')}</option></select></label></div>
       <Switch label={t('ফোন ও ব্রাউজার দিয়ে ঢোকা', 'Access from phone browsers')} note={t('বন্ধ করলে শুধু Filezy ইনস্টল করা ডিভাইস ঢুকতে পারবে।', 'When off, only devices with Filezy installed can connect.')} on={st.allow_browser} change={(v) => set({ allow_browser: v })} />
       {#if !st.phone}<Switch label={t('পিসি চালু হলে Filezy-ও চালু হবে', 'Start Filezy with the PC')} note={t('ব্যাকগ্রাউন্ডে থাকে, তাই অন্যরা সব সময় এই পিসি দেখতে পায়।', 'Runs in the background so others can always see this PC.')} on={st.autostart} change={(v) => set({ autostart: v })} />{/if}
     {/if}

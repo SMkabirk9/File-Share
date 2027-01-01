@@ -1,5 +1,5 @@
 <script>
-  import { FolderPlus, FilePlus, X } from 'lucide-svelte'
+  import { FolderPlus, FilePlus, X } from './icons.js'
   import { s, t, size, api, pick, tell } from './store.svelte.js'
   import Kind from './Kind.svelte'
   async function add(kind) { const v = await pick(kind); if (v.length) tell(api('/local/share', { items: v.map((x) => x.path) })) }
